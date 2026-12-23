@@ -1,13 +1,23 @@
 name = "smart-teacher-lab"
 main = "src/worker.js"
 compatibility_date = "2026-09-01"
+workers_dev = true
 
 [assets]
 directory = "./public"
 binding = "ASSETS"
 run_worker_first = ["/api/*"]
 
+[[durable_objects.bindings]]
+name = "TEACHERS"
+class_name = "TeacherSession"
+
+[[migrations]]
+tag = "v1-teacher-sessions"
+new_sqlite_classes = ["TeacherSession"]
+
+# Only new anonymous sessions count here. Teachers on school Wi-Fi do not share a generation clock.
 [[ratelimits]]
-name = "GEN_LIMIT"
-namespace_id = "1001"
-simple = { limit = 1, period = 60 }
+name = "SESSION_LIMIT"
+namespace_id = "1002"
+simple = { limit = 120, period = 60 }

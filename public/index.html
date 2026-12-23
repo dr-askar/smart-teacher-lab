@@ -1,1 +1,147 @@
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#2563eb"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/style.css"><title>مختبر المعلم الذكي</title></head><body><header><div class="wrap bar"><strong>⚗️ مختبر المعلم الذكي</strong><span id="connection">جارٍ فحص الخدمة…</span></div></header><main class="wrap"><section class="hero"><h1>حوّل فكرة الدرس إلى تجربة تفاعلية</h1><p>مجاني للمعلمين والطلاب — اختيار ذكي بين نماذج مجانية متعددة، مع تبديل احتياطي عند الازدحام. لا يحتاج إلى حساب أو مفتاح API.</p></section><div class="layout"><section class="panel"><h2>✨ صمّم تجربتك</h2><label for="prompt">اكتب فكرة الدرس</label><textarea id="prompt" maxlength="3500" placeholder="مثلاً: تجربة تفاعلية لقانون أوم مع التحكم بالجهد والمقاومة، وعرض شدة التيار وسؤال قصير"></textarea><div class="presets"><button data-preset="ohm">⚡ قانون أوم</button><button data-preset="ph">🧪 الرقم الهيدروجيني</button><button data-preset="logic">🎮 المنطق</button></div><div class="actions"><button class="primary" id="generate">إنشاء بالذكاء الاصطناعي</button><button id="test">اختبار الاتصال</button></div><p id="cooldown" aria-live="off"></p><p id="status" role="status" aria-live="polite">يمكنك تشغيل التجارب الجاهزة دون AI.</p></section><section class="panel"><h2>🖥️ معاينة التجربة</h2><label for="title">العنوان</label><input id="title" placeholder="اسم التجربة"><div id="stage"><p>اختر نموذجاً جاهزاً أو أنشئ تجربة جديدة.</p></div><div class="actions"><button id="fullscreen">ملء الشاشة</button><button id="save">حفظ</button><button id="download">تنزيل HTML</button><button id="libraryBtn">مكتبتي (<span id="count">0</span>)</button></div></section></div><section class="panel hidden" id="library"><h2>مكتبتي على هذا الجهاز</h2><div id="libraryItems"></div><button id="closeLibrary">إغلاق</button></section></main><footer>تصميم المهندس مؤيد ظفر الله عسكر<br>صدقة جارية لروح المرحوم الأستاذ المربي ظفر الله محمد عسكر</footer><script src="/app.js" defer></script></body></html>
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#174cc7">
+  <meta name="referrer" content="same-origin">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/style.css">
+  <title>مختبر المعلم الذكي</title>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 42 42" aria-hidden="true">
+          <rect fill="#174cc7" width="42" height="42" rx="13"/>
+          <path d="M17 10h8m-7 0v9L10 31q0 2 3 2h16q3 0 3-2l-8-12v-9" fill="none" stroke="white" stroke-width="2.25" stroke-linecap="round"/>
+          <path fill="#78eddb" d="M17 24q4-3 9 0l4 7H12Z"/><circle fill="#78eddb" cx="30" cy="14" r="2"/><circle fill="#78eddb" cx="13" cy="18" r="1.5"/>
+        </svg>
+        <strong>مختبر المعلم الذكي</strong>
+      </div>
+      <button id="accountBtn" class="user" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg>
+        <span id="accountText">ربط حسابي</span>
+      </button>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="hero">
+      <h1>حوّل درسَك إلى <span>تجربة تفاعلية</span></h1>
+      <p>اكتب فكرتك، ثم جرّبها مع طلّابك واحفظها على جهازك.</p>
+    </div>
+    <div class="layout">
+      <section class="panel composer">
+        <div class="row heading">
+          <h2>صمّم تجربتك</h2>
+          <span id="connection" class="chip">جارٍ الاتصال…</span>
+        </div>
+        <div class="row">
+          <label for="prompt">فكرة الدرس</label>
+          <span id="counter" dir="ltr">0 / 3500</span>
+        </div>
+        <textarea id="prompt" maxlength="3500" rows="5" placeholder="مثلاً، أريد محاكاة لدورة الماء. يغيّر الطالب حرارة الشمس ويراقب التبخر وتكوّن السحب، ثم يختبر فهمه بسؤال."></textarea>
+        <button class="primary wide" id="generate" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3c0 6-3 9-8 9 5 0 8 3 8 9 0-6 3-9 8-9-5 0-8-3-8-9ZM19 2v6m-3-3h6m-3 12v4m-2-2h4"/></svg>
+          <span id="generateText">إنشاء التجربة</span>
+        </button>
+        <div class="row hint">
+          <span id="cooldown" aria-live="off">محاولة توليد واحدة كل دقيقة</span>
+          <button id="test" class="link" disabled>اختبار الاتصال</button>
+        </div>
+        <p id="status" role="status" aria-live="polite">ابدأ مباشرة دون حساب، أو اربط حسابك لاستخدام حصّتك المجانية.</p>
+        <button id="manualBtn" class="manual wide" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4a2 2 0 0 0-2-2H5a3 3 0 0 0-3 3v8a2 2 0 0 0 2 2h1"/></svg>
+          <span>استخدم <bdi>ChatGPT</bdi> أو <bdi>Gemini</bdi> أو <bdi>Grok</bdi></span>
+        </button>
+        <div class="presets">
+          <h3>تجارب جاهزة دون توليد</h3>
+          <div class="choices">
+            <button data-preset="ohm">قانون أوم</button>
+            <button data-preset="ph">مقياس <bdi>pH</bdi></button>
+            <button data-preset="logic">المنطق</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel preview" id="preview">
+        <div class="row heading">
+          <h2>معاينة التجربة</h2>
+          <button class="link" id="fullscreen">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"/></svg>
+            ملء الشاشة
+          </button>
+        </div>
+        <div id="stage"></div>
+        <div class="title-row">
+          <label for="title">العنوان</label>
+          <input id="title" maxlength="100" placeholder="اسم التجربة">
+        </div>
+        <div class="controls">
+          <button id="save">حفظ</button>
+          <button id="download">تنزيل <bdi>HTML</bdi></button>
+          <button id="libraryBtn" aria-haspopup="dialog">مكتبتي (<span id="count">0</span>)</button>
+        </div>
+        <p id="savedStatus" role="status"></p>
+      </section>
+    </div>
+  </main>
+  <footer>
+    <strong>تصميم المهندس مؤيد ظفر الله عسكر</strong><br>
+    صدقة جارية لروح المرحوم الأستاذ المربي ظفر الله محمد عسكر
+  </footer>
+
+  <dialog id="account" aria-labelledby="accountHeading">
+    <div class="row heading">
+      <h2 id="accountHeading">حساب التوليد</h2>
+      <button class="close" aria-label="إغلاق" data-close>×</button>
+    </div>
+    <div id="unlinked">
+      <p>استخدم حصتك الخاصة من نماذج OpenRouter المجانية. سجّل الدخول هناك ووافق على الربط. يمكنك اختيار Google إذا ظهر ضمن طرق الدخول.</p>
+      <p class="note">يُنشئ OpenRouter مفتاحاً تلقائياً. يحتفظ به المختبر مشفّراً لمدة تصل إلى ٧ أيام على الخادم. اربط حسابك على جهازك الشخصي فقط.</p>
+      <button id="connect" class="primary wide" disabled>متابعة إلى OpenRouter <span aria-hidden="true">↗</span></button>
+      <button id="stayGuest" class="wide" data-close>متابعة دون ربط</button>
+    </div>
+    <div id="linked" hidden>
+      <p><strong>حساب OpenRouter مرتبط</strong></p>
+      <p id="linkInfo"></p>
+      <p class="note">الفصل يحذف التفويض من المختبر. لإبطال المفتاح من المصدر أيضاً، افتح <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">إدارة مفاتيح OpenRouter</a> واحذف مفتاح <bdi>Smart Teacher Lab</bdi>.</p>
+      <button id="disconnect" class="wide danger">فصل الحساب عن المختبر</button>
+    </div>
+    <p id="accountStatus" role="status"></p>
+  </dialog>
+
+  <dialog id="manual" aria-labelledby="manualHeading">
+    <div class="row heading">
+      <h2 id="manualHeading">إنشاء بالنسخ واللصق</h2>
+      <button class="close" aria-label="إغلاق" data-close>×</button>
+    </div>
+    <p>استخدم حسابك في موقع المحادثة. لا يحتاج هذا المسار إلى ربط أو مفتاح، ويبقى الرد على جهازك عند لصقه.</p>
+    <label for="manualPrompt">١. اكتب فكرتك وانسخها مع تعليمات التصميم</label>
+    <textarea id="manualPrompt" rows="2" maxlength="3500" placeholder="فكرة الدرس"></textarea>
+    <button id="copy" class="wide primary">نسخ الطلب الجاهز</button>
+    <textarea id="copyFallback" dir="auto" rows="4" aria-label="الطلب الجاهز للنسخ" hidden readonly></textarea>
+    <p id="copyStatus" role="status"></p>
+    <h3>٢. افتح خدمتك والصق الطلب ثم أرسله</h3>
+    <div class="choices" dir="ltr">
+      <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT ↗</a>
+      <a href="https://gemini.google.com/app" target="_blank" rel="noopener noreferrer">Gemini ↗</a>
+      <a href="https://grok.com/" target="_blank" rel="noopener noreferrer">Grok ↗</a>
+    </div>
+    <label for="pasted">٣. انسخ كود HTML من الرد والصقه هنا</label>
+    <textarea id="pasted" rows="3" dir="ltr" spellcheck="false" maxlength="80001" placeholder="&lt;div class=&quot;lab-experiment&quot;&gt;…"></textarea>
+    <button id="import" class="wide primary">عرض التجربة</button>
+    <p id="importStatus" role="alert"></p>
+  </dialog>
+
+  <dialog id="library" aria-labelledby="libraryHeading">
+    <div class="row heading">
+      <h2 id="libraryHeading">مكتبتي على هذا الجهاز</h2>
+      <button class="close" aria-label="إغلاق" data-close>×</button>
+    </div>
+    <div id="libraryItems"></div>
+  </dialog>
+</body>
+</html>

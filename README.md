@@ -1,40 +1,47 @@
-# مختبر المعلم الذكي — Smart Teacher Lab
+# مختبر المعلم الذكي
 
-تطبيق ويب عربي مجاني للمعلمين والطلاب. تصميم المهندس مؤيد ظفر الله عسكر، صدقة جارية لروح المرحوم الأستاذ المربي ظفر الله محمد عسكر.
+[افتح المختبر](https://smart-teacher-lab.dr-m-askar.workers.dev/) من الهاتف أو الكمبيوتر. تصميم المهندس مؤيد ظفر الله عسكر، صدقة جارية لروح المرحوم الأستاذ المربي ظفر الله محمد عسكر.
 
-## النشر على Cloudflare Workers
-1. Cloudflare → Workers & Pages → Create application → Continue with GitHub → اختر `dr-askar/smart-teacher-lab`.
-2. Project name: `smart-teacher-lab`، Build command: اتركه فارغاً، Deploy command: `npx wrangler deploy`.
-3. بعد نشر Worker، افتح Settings → Variables and Secrets → Add → **Secret** باسم `OPENROUTER_API_KEY`، وضع المفتاح هناك فقط.
-4. اختيارياً أضف متغير `OPENROUTER_MODEL` بقيمة `openrouter/free`.
-5. افتح عنوان workers.dev واختبر الاتصال ثم أنشئ تجربة.
+## إنشاء تجربة
 
-## الحماية
-- المفتاح لا يُحفظ في GitHub أو المتصفح.
-- Cloudflare Rate Limiting: 3 طلبات لكل IP في الدقيقة، عبر binding `GEN_LIMIT`.
-- هذه ليست ميزانية يومية؛ اضبط حدود OpenRouter للمفتاح وراقب الاستهلاك. الخدمة المجانية غير مضمونة دائماً.
-- النتائج تُعرض داخل iframe معزول `sandbox=allow-scripts`؛ يجب مراجعة التجارب علمياً وأمنياً قبل مشاركة ملف HTML المصدّر.
-- المكتبة تُحفظ محلياً على جهاز المستخدم فقط؛ لا توجد مزامنة أو مشاركة عامة حتى الآن.
-- قبل الإطلاق الواسع يُنصح بإضافة Turnstile وحدود إنفاق يومية.
+اكتب فكرة الدرس واضغط **إنشاء التجربة**. في وضع الضيف يستعمل المختبر الخدمة التي أعدّها صاحب الموقع. تستطيع أيضاً تشغيل قانون أوم ومقياس pH والبوابات المنطقية مباشرة. المعاينة الأولى مثال جاهز ولا ترسل طلب توليد.
 
-## التطوير المحلي
-`npm install` ثم `npx wrangler dev`. ضع المفتاح في `.dev.vars` محلياً (مستبعد من Git) بصيغة `OPENROUTER_API_KEY=...`.
+**ربط حسابي** يتيح استخدام حصتك الخاصة في OpenRouter. اختر **متابعة إلى OpenRouter**، ثم سجّل الدخول هناك ووافق على التفويض. إذا عرض OpenRouter خيار Google يمكنك استخدامه للدخول إلى OpenRouter. ستعود إلى المختبر مع مسودة الدرس في التبويب نفسه إذا كان تخزين الجلسة متاحاً. لا تضع كلمة مرورك أو أي مفتاح في وصف الدرس.
 
+**استخدم ChatGPT أو Gemini أو Grok** يتيح العمل بالنسخ واللصق. انسخ الطلب الجاهز، افتح خدمة المحادثة التي تختارها، أرسل الطلب، ثم انسخ كود HTML كاملاً والصقه في المختبر. تتم المعاينة محلياً. لا يقرأ المختبر جلسة المحادثة ولا يستخدم اشتراكها تلقائياً. تجنّب إدخال بيانات الطلاب الشخصية في الطلبات.
 
-## Multi-provider routing (v4)
-The Worker can use **independent providers**, not multiple OpenRouter accounts. Set Cloudflare Worker runtime **Secrets** (never paste keys into GitHub or the browser):
-- `OPENROUTER_API_KEY` — optional, OpenRouter free models only.
-- `GEMINI_API_KEY` — optional, Google Gemini API.
-- `GROQ_API_KEY` — optional, Groq API.
+## الحساب والخصوصية
 
-Optional non-secret Variables: `GEMINI_MODEL=gemini-2.5-flash-lite`, `GROQ_MODEL=llama-3.3-70b-versatile`. These defaults are subject to provider availability and account eligibility. Check provider free-tier limits and **disable paid billing / set spending limits** in each provider dashboard before enabling its secret: Gemini and Groq API models are not intrinsically guaranteed free for every account or over every quota. The Worker does not enforce a monetary cap for those providers.
+الربط المباشر يتبع [OpenRouter OAuth PKCE](https://openrouter.ai/docs/guides/overview/auth/oauth). يفتح الموقع صفحة الموافقة الرسمية في التبويب نفسه. يتأكد الخادم من حالة عشوائية مرتبطة بالجلسة والأصل، ويستخدم S256 للتحقق من الرمز مرة واحدة خلال عشر دقائق. لا يُحفظ رمز التفويض أو المفتاح في مكتبة التجارب أو كود الواجهة. لا يتطلب مسار الحساب الشخصي أي مفتاح من صاحب الموقع.
 
-The Worker selects among configured providers and tries a different independent provider on errors, within a 60-second overall deadline. It never rotates multiple accounts to bypass a single provider's limits. The one-request-per-minute-per-IP Cloudflare rate limit remains in place. `GET /api/health` exposes which providers have secrets configured, without exposing secret values. `POST /api/test` checks the OpenRouter key when configured; otherwise it only checks presence of other provider secrets (not their validity).
+يُنشئ OpenRouter مفتاحاً بعد موافقة المستخدم. يقترح المختبر صلاحية سبعة أيام في صفحة الموافقة. يستطيع المستخدم تغييرها هناك. يخزّن المختبر المفتاح مشفّراً على الخادم باستخدام AES-GCM حتى سبعة أيام، مع سر عشوائي لفك التشفير في ملف تعريف ارتباط HttpOnly وSecure. تحفظ جلسة المتصفح المجهولة معرّفاً عشوائياً لمدة ٣٠ يوماً. يفصل زر **فصل الحساب عن المختبر** الحساب عن هذا المتصفح ويحذف التفويض المخزّن فيه على الخادم. لإبطال المفتاح من المصدر، احذف مفتاح Smart Teacher Lab من [إعدادات OpenRouter](https://openrouter.ai/keys). افصل الحساب قبل مغادرة أي جهاز مشترك.
 
+ترسل الطلبات المرتبطة إلى OpenRouter وحده عبر نماذج تنتهي بمعرّف `:free` وأسعار إدخال وإخراج صفرية أو عبر `openrouter/free` إذا لم تعرض القائمة نموذجاً مناسباً. يحدد الخادم سقف سعر التوكنات بصفر. تطبق [حدود OpenRouter](https://openrouter.ai/docs/api/reference/limits) حسب الحساب وتوافر النماذج. انتهاء عداد المختبر لا يعيد الحصة اليومية.
 
-## Five OpenRouter key slots
-Cloudflare Worker Secrets: `OPENROUTER_API_KEY`, `OPENROUTER_API_KEY_2`, `OPENROUTER_API_KEY_3`, `OPENROUTER_API_KEY_4`, `OPENROUTER_API_KEY_5`. Keep secrets only in Cloudflare, not GitHub. Set optional plain Variable `OPENROUTER_ACTIVE_KEY` to 1–5 (defaults to 1). Only the explicitly selected key is used; no automatic account cycling or retry with another account on daily-quota exhaustion. `GET /api/health` lists configured slots without revealing secrets. Provider fallback to Gemini/Groq remains available if separately configured. OpenRouter free-tier quotas apply per account and multiple keys do not multiply an account's quota.
+تُحفظ المكتبة داخل المتصفح فقط. تُعرض التجربة داخل إطار معزول يسمح بتشغيل السكربتات. يحتفظ ملف التنزيل بإطار معزول أيضاً. راجع الكود والدقة العلمية قبل الاستخدام أو المشاركة. لا يمكن لفحوص البنية وحدها إثبات صحة كود مولّد.
 
+## سياسة الطلبات
 
-## Current request policy (v9)
-Generation is limited to **one request per 60 seconds per client IP**, not globally. Different public IPs can generate concurrently; people behind the same school NAT/public IP share the cooldown. Client-side localStorage cooldown supplements, but does not replace, server enforcement. OpenRouter keys configured in Cloudflare are automatically selected by UTC minute among nonempty slots; this is time-based rotation, not a persistent per-request round-robin counter. Provider quotas remain independently enforced by their services.
+تُقبل محاولة توليد واحدة كل ٦٠ ثانية من بدء المحاولة، حتى عند خطأ المزوّد. لا توجد إعادة محاولة تلقائية. يتحقق الخادم من صحة المدخلات قبل حجز الدقيقة. لفحص الاتصال مهلة مستقلة وتتحقق الخدمة من التفويض دون توليد نص.
+
+تدير Cloudflare Durable Objects الوقت عبر التبويبات. عند توفر `user_id` من OpenRouter تستخدم الأجهزة المرتبطة بالحساب نفسه بصمة لذلك المعرّف لتشارك المهلة. للضيف أو عند غياب المعرّف، تكون المهلة خاصة بملف المتصفح. يمكن لمدرّسين على شبكة واحدة العمل بالتوازي. فتح متصفح آخر أو مسح بيانات الموقع قد ينشئ جلسة ضيف جديدة، ولذلك ليست الجلسة المجهولة إثبات هوية. يوجد حد وقائي منفصل لإنشاء جلسات جديدة فقط على الشبكة نفسها.
+
+## النشر على Cloudflare
+
+اربط المستودع من Workers & Pages واستخدم فرع `main` والمجلد الجذر وأمر النشر `npx wrangler deploy`. اترك أمر البناء فارغاً. يعرّف `wrangler.toml` الأصول وارتباط `TEACHERS` مع ترحيل SQLite وارتباط `SESSION_LIMIT`. يتطلب الربط نطاق HTTPS وملفات تعريف الارتباط. يُشتق مسار الرجوع `/api/oauth/callback` من أصل الموقع. تخضع الخدمة [لحدود خطة Cloudflare](https://developers.cloudflare.com/durable-objects/platform/pricing/).
+
+المفاتيح التالية اختيارية لوضع الضيف فقط. أضفها كأسرار تشغيل في Cloudflare واتركها خارج المستودع. يدعم المختبر `OPENROUTER_API_KEY` والخانات `OPENROUTER_API_KEY_2` حتى `OPENROUTER_API_KEY_5`، ويختار من الخانات المعدّة بحسب دقيقة UTC. يستمر دعم `GROQ_API_KEY` و`GEMINI_API_KEY` مع متغيّري النموذج الاختياريين `GROQ_MODEL` و`GEMINI_MODEL`. عند إعداد عدة مزودين يختار وضع الضيف مزوّداً واحداً بالدقيقة. يعتمد تسعير Groq وGemini على حساب المشغّل، فلتقييد وضع الضيف بنماذج OpenRouter المجانية اكتفِ بأسرار OpenRouter. يختلف Groq عن موقع محادثة Grok.
+
+يمكن فحص الإصدار وحالة الإعداد عبر [فحص الخدمة](https://smart-teacher-lab.dr-m-askar.workers.dev/api/health). لا يدل ذلك على أن النموذج متاح الآن. لا تفعّل تسجيل بيانات الاعتماد أو ملفات الارتباط أو محتوى الطلبات.
+
+## التطوير والاختبار
+
+باستخدام Node.js 24، نفّذ `npm install` ثم `npm run dev` وافتح عنوان localhost. يمكن وضع أسرار الضيف محلياً في `.dev.vars`. تُنفَّذ اختبارات Worker باستخدام Miniflare ومحاكاة اتصالات المزوّد من دون أي بيانات اعتماد حقيقية.
+
+```sh
+npm test
+LAB_CLOCK_TEST=1 npm test
+npx wrangler deploy --dry-run
+```
+
+الخيار الثاني ينتظر دقيقة كاملة لفحص حد الوقت الفعلي.

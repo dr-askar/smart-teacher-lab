@@ -1,30 +1,354 @@
-"use strict";
-const $=id=>document.getElementById(id);
-let html="",currentId=null,library=[];const KEY="smartTeacherLibraryV1";
-try{library=JSON.parse(localStorage.getItem(KEY)||"[]");if(!Array.isArray(library))library=[]}catch{}
-const templates={
-ohm:{title:"⚡ قانون أوم",prompt:"محاكاة قانون أوم: التحكم بالجهد والمقاومة مع حساب التيار",inner:`<h1>⚡ قانون أوم</h1><p>شدة التيار = الجهد ÷ المقاومة</p><label>الجهد <b id="v">12</b> فولت<input type="range" id="voltage" min="0" max="24" value="12"></label><label>المقاومة <b id="r">6</b> أوم<input type="range" id="resistance" min="1" max="30" value="6"></label><h2>التيار: <span id="result">2.00</span> أمبير</h2><script>let v=document.getElementById('voltage'),r=document.getElementById('resistance');function calc(){document.getElementById('v').textContent=v.value;document.getElementById('r').textContent=r.value;document.getElementById('result').textContent=(v.value/r.value).toFixed(2)}v.oninput=r.oninput=calc;calc()<\/script>`},
-ph:{title:"🧪 مقياس pH",prompt:"تجربة تعليمية لقيمة pH وتغيّر لون الدليل العام",inner:`<h1>🧪 الرقم الهيدروجيني</h1><p>تمثيل تقريبي لألوان الدليل العام</p><div id="liquid" style="height:100px;border-radius:16px;background:#4b9;margin:20px 0"></div><input aria-label="pH" id="ph" type="range" min="0" max="14" value="7"><h2 id="result">7 — متعادل</h2><script>let x=document.getElementById('ph');function calc(){let n=+x.value;document.getElementById('liquid').style.background=n<7?'hsl('+(n*9)+',85%,55%)':n>7?'hsl('+(180+(n-7)*9)+',65%,55%)':'#4b9';document.getElementById('result').textContent=n+' — '+(n<7?'حمضي':n>7?'قاعدي':'متعادل')}x.oninput=calc;calc()<\/script>`},
-logic:{title:"🎮 البوابات المنطقية",prompt:"لعبة تفاعلية للبوابات AND وOR وXOR مع نقاط",inner:`<h1>🎮 البوابات المنطقية</h1><label>A <select id="a"><option>0</option><option>1</option></select></label><label>B <select id="b"><option>0</option><option>1</option></select></label><label>البوابة <select id="gate"><option>AND</option><option>OR</option><option>XOR</option></select></label><p>اختر الناتج:</p><button onclick="answer(0)">0</button><button onclick="answer(1)">1</button><h2 id="result">النقاط: 0/0</h2><script>let score=0,total=0;function answer(n){let a=+document.getElementById('a').value,b=+document.getElementById('b').value,g=document.getElementById('gate').value,expected=g==='AND'?(a&b):g==='OR'?(a|b):(a^b);total++;if(n===expected)score++;document.getElementById('result').textContent=(n===expected?'صحيح! ':'الإجابة: '+expected+' — ')+'النقاط: '+score+'/'+total}<\/script>`}
+import { buildExperiment, INSTRUCTIONS, lessonRequest, standalone } from "./experiment.js";
+import { templates, wrap } from "./templates.js";
+
+const $ = id => document.getElementById(id);
+const LIBRARY = "smartTeacherLibraryV1", DRAFT = "lab:connect-draft";
+const timers = { generate: "smartTeacherNextRequestAt", test: "lab:testAt" };
+const until = { generate: 0, test: 0 };
+let info = null, busy = "", library = [], current = null, healthSequence = 0;
+const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("lab:accounts") : null;
+
+function status(text, kind = "") {
+  $("status").textContent = text;
+  $("status").dataset.kind = kind;
+}
+function count() { $("counter").textContent = $("prompt").value.length + " / 3500"; }
+$("prompt").oninput = count;
+
+function preview(item, move = true) {
+  current = item;
+  $("title").value = item.title;
+  $("savedStatus").textContent = "";
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.setAttribute("referrerpolicy", "no-referrer");
+  frame.title = item.title || "التجربة";
+  frame.srcdoc = item.html;
+  $("stage").replaceChildren(frame);
+  document.querySelectorAll("[data-preset]").forEach(b => {
+    b.setAttribute("aria-pressed", String(b.dataset.preset === item.preset));
+  });
+  if (move && matchMedia("(max-width:850px)").matches) $("preview").scrollIntoView({ block: "start" });
+}
+function preset(name, move = true) {
+  const t = templates[name];
+  if (move) {
+    $("prompt").value = t.prompt;
+    count();
+    status("التجربة الجاهزة متاحة دون الاتصال بخدمة ذكاء اصطناعي.", "success");
+  }
+  preview({ title: t.title, prompt: t.prompt, html: wrap(t.inner), preset: name }, move);
+}
+document.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => preset(b.dataset.preset));
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
+
+function loadTimers() {
+  for (const kind of Object.keys(timers)) {
+    try {
+      const value = Number(localStorage.getItem(timers[kind]) || 0);
+      until[kind] = value <= Date.now() + 61000 ? value : 0;
+    } catch { /* The in-memory clock and server guard remain available. */ }
+  }
+  controls();
+}
+function setTimer(kind, ms) {
+  until[kind] = ms > 0 ? Date.now() + ms : 0;
+  try { localStorage.setItem(timers[kind], String(until[kind])); } catch {}
+  controls();
+}
+const seconds = kind => Math.max(0, Math.ceil((until[kind] - Date.now()) / 1000));
+function controls() {
+  const left = seconds("generate"), check = seconds("test");
+  const unavailable = !info?.configured || !!busy;
+  $("generate").disabled = unavailable || left > 0;
+  $("test").disabled = unavailable || check > 0;
+  $("generateText").textContent = busy === "generate" ? "جارٍ إنشاء التجربة…" : "إنشاء التجربة";
+  $("test").textContent = busy === "test" ? "جارٍ الفحص…" : check ? "فحص بعد " + check + " ث" : "اختبار الاتصال";
+  $("cooldown").textContent = left ? "التوليد التالي بعد " + left + " ثانية" :
+    busy === "generate" ? "بانتظار النتيجة…" : "محاولة توليد واحدة كل دقيقة";
+  $("accountBtn").disabled = !!busy;
+  $("connect").disabled = !info || !!busy;
+  $("disconnect").disabled = !!busy;
+  $("manualBtn").disabled = busy === "generate";
+  $("libraryBtn").disabled = busy === "generate";
+  for (const b of document.querySelectorAll("[data-preset]")) b.disabled = busy === "generate";
+}
+
+async function request(path, body) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), path === "generate" ? 74000 : 18000);
+  try {
+    const response = await fetch("/api/" + path, {
+      method: body ? "POST" : "GET", signal: controller.signal, credentials: "same-origin", cache: "no-store",
+      headers: body ? { "content-type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined
+    });
+    let data;
+    try { data = await response.json(); } catch { throw Error("وصل رد غير مفهوم من الخادم."); }
+    if (!response.ok) {
+      const err = new Error(data.error || "لم يكتمل الطلب.");
+      err.http = response.status;
+      err.waitMs = data.waitMs ?? Number(response.headers.get("retry-after") || 0) * 1000;
+      throw err;
+    }
+    return data;
+  } catch (e) {
+    if (e.name === "AbortError") throw Error("انتهت مهلة الاتصال. لم نتمكن من تأكيد النتيجة.");
+    if (e instanceof TypeError) throw Error("تعذّر الاتصال بالمختبر. تحقّق من الإنترنت.");
+    throw e;
+  } finally { clearTimeout(timer); }
+}
+
+async function refreshAccount(initial = false) {
+  const seq = ++healthSequence;
+  try {
+    const fetchHealth = () => request("health");
+    // Prevent two first-open tabs from creating independent identities.
+    const data = navigator.locks?.request ?
+      await navigator.locks.request("lab:session", fetchHealth) : await fetchHealth();
+    if (seq !== healthSequence) return;
+    info = data;
+    if (!busy || busy === "disconnect") {
+      setTimer("generate", data.waitMs);
+      setTimer("test", data.testWaitMs);
+    }
+    $("connection").textContent = info.linked ? "حسابي في OpenRouter" : info.shared ? "وضع الضيف" : "وضع يدوي";
+    $("connection").dataset.ready = String(info.configured);
+    $("accountText").textContent = info.linked ? "حسابي مرتبط" : "ربط حسابي";
+    $("accountBtn").dataset.linked = String(info.linked);
+    $("unlinked").hidden = !!info.linked;
+    $("linked").hidden = !info.linked;
+    if (info.linked) {
+      const date = new Date(info.linkedUntil).toLocaleDateString("ar", { day: "numeric", month: "long" });
+      $("linkInfo").textContent = "يستخدم المختبر النماذج المجانية فقط. ينتهي الربط في " + date +
+        " أو عند انتهاء التفويض. المهلة " + (info.limitScope === "account" ? "مشتركة بين أجهزتك لهذا الحساب." : "خاصة بهذا المتصفح.");
+      if (initial) status("حسابك مرتبط. سيُستخدم نموذج مجاني من OpenRouter عند إنشاء التجربة.", "success");
+    } else if (!info.shared) {
+      status("اربط حساب OpenRouter لتوليد تجربة مباشرة، أو استخدم النسخ واللصق.", "");
+    }
+  } catch (e) {
+    if (seq !== healthSequence) return;
+    info = null;
+    $("connection").textContent = "الاتصال غير متاح";
+    $("connection").dataset.ready = "false";
+    if (initial) status(e.message + " يمكنك استخدام التجارب الجاهزة والنسخ واللصق.", "error");
+  } finally { controls(); }
+}
+
+async function run(kind) {
+  if (busy || !info?.configured || seconds(kind)) return;
+  const prompt = $("prompt").value.trim();
+  if (kind === "generate" && prompt.length < 12) {
+    status("اكتب فكرة الدرس في 12 حرفاً على الأقل.", "error");
+    $("prompt").focus();
+    return;
+  }
+  busy = kind;
+  setTimer(kind, 60000);
+  const generate = kind === "generate";
+  status(generate ? "جارٍ إنشاء التجربة. قد يستغرق ذلك دقيقة." : "جارٍ التحقق من الاتصال دون توليد تجربة…");
+  try {
+    const data = await request(kind, { mode: info.linked ? "personal" : "guest", ...(generate ? { prompt } : {}) });
+    setTimer(kind, data.waitMs);
+    if (generate) {
+      preview({ html: data.html, title: prompt.slice(0, 65), prompt });
+      status("تم إنشاء التجربة باستخدام " + data.model + ". راجع الدقة العلمية قبل التدريس.", "success");
+      $("savedStatus").textContent = "تم إنشاء التجربة. جرّب عناصر التحكم قبل الحفظ.";
+    } else status(data.message, "success");
+  } catch (e) {
+    if (e.http) setTimer(kind, e.waitMs);
+    status((generate ? "لم تُنشأ تجربة جديدة. " : "تعذّر الفحص. ") + e.message, "error");
+    if (e.http === 409 || e.http === 428) await refreshAccount();
+  } finally { busy = ""; controls(); }
+}
+$("test").onclick = () => run("test");
+$("generate").onclick = () => run("generate");
+
+$("accountBtn").onclick = async () => {
+  $("accountStatus").textContent = "";
+  $("account").showModal();
+  if (!info) {
+    await refreshAccount();
+    if (!info) $("accountStatus").textContent = "تعذّر الاتصال بالمختبر. تحقّق من الشبكة وحاول مجدداً.";
+  }
 };
-const wrap=inner=>`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:17px system-ui,Tahoma;background:#eff6ff;color:#0f172a;padding:18px;line-height:1.8}h1{font-size:25px}label{display:block;margin:16px 0}input[type=range]{display:block;width:100%}select,button{font:inherit;padding:8px;margin:6px;border:1px solid #94a3b8;border-radius:8px}h2{color:#2563eb}</style>${inner}</html>`;
-const status=t=>$("status").textContent=t;
-function render(s){const f=document.createElement("iframe");f.title="التجربة";f.setAttribute("sandbox","allow-scripts");f.setAttribute("referrerpolicy","no-referrer");f.srcdoc=s;$("stage").replaceChildren(f)}
-function persist(){try{localStorage.setItem(KEY,JSON.stringify(library));$("count").textContent=library.length;return true}catch{status("تعذر الحفظ على هذا الجهاز");return false}}
-document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=()=>{const t=templates[b.dataset.preset];html=wrap(t.inner);currentId=null;$("title").value=t.title;$("prompt").value=t.prompt;render(html);status("التجربة الجاهزة تعمل دون اتصال بالذكاء الاصطناعي")});
-async function api(path,body){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),105000);try{const r=await fetch(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body),signal:controller.signal});let d;try{d=await r.json()}catch{throw Error("استجابة غير مفهومة من الخادم")}if(!r.ok)throw Error(d.error||"HTTP "+r.status);return d}catch(e){if(e.name==="AbortError")throw Error("انتهت مهلة الاتصال");if(e instanceof TypeError)throw Error("تعذر الاتصال بالخادم؛ تحقق من الإنترنت");throw e}finally{clearTimeout(timer)}}
-const COOLDOWN_KEY="smartTeacherNextRequestAt";
-let pending=false;
-function nextAt(){try{return Number(localStorage.getItem(COOLDOWN_KEY)||0)}catch{return 0}}
-function lockForMinute(){try{localStorage.setItem(COOLDOWN_KEY,String(Date.now()+60000))}catch{}refreshButtons()}
-function refreshButtons(){const left=Math.max(0,Math.ceil((nextAt()-Date.now())/1000));for(const id of ["test","generate"]){$(id).disabled=pending||left>0}$("cooldown").textContent=pending?"⏳ الطلب قيد المعالجة"+(left>0?" — يمكنك إرسال طلب جديد بعد "+left+" ثانية":" — ننتظر النتيجة"):left>0?"⏱️ الطلب التالي متاح بعد "+left+" ثانية":"✓ يمكنك إرسال طلب جديد الآن"}
-setInterval(refreshButtons,1000);
-window.addEventListener("storage",refreshButtons);
-async function guarded(path,body){if(pending||Date.now()<nextAt()){refreshButtons();return null}pending=true;lockForMinute();status(path==="/api/generate"?"⏳ جارٍ توليد التجربة، قد يستغرق الأمر حتى دقيقة…":"⏳ جارٍ فحص المفتاح…");try{return await api(path,body)}finally{pending=false;refreshButtons()}}
-fetch("/api/health").then(r=>r.json()).then(d=>$("connection").textContent=d.configured?"الذكاء الاصطناعي متاح":"التجارب الجاهزة متاحة").catch(()=>$("connection").textContent="الخدمة غير متصلة");
-$("test").onclick=async()=>{try{const d=await guarded("/api/test",{});if(!d)return;status("✓ مفتاح OpenRouter صالح. هذا لا يضمن توفر النماذج المجانية حالياً.")}catch(e){status("تعذر الاختبار: "+e.message)}finally{refreshButtons()}};
-$("generate").onclick=async()=>{const p=$("prompt").value.trim();if(p.length<12){status("اكتب وصفاً لا يقل عن 12 حرفاً");return}try{const d=await guarded("/api/generate",{prompt:p});if(!d)return;html=d.html;currentId=null;$("title").value=p.slice(0,65);render(html);status("✓ تم التوليد باستخدام "+(d.model||"نموذج مجاني")+". راجع الدقة العلمية وجرب عناصر التحكم قبل التدريس.")}catch(e){status("تعذر التوليد: "+e.message)}finally{refreshButtons()}};
-$("save").onclick=()=>{if(!html){status("أنشئ تجربة أولاً");return}const item={id:currentId||crypto.randomUUID(),title:$("title").value||"تجربة تعليمية",html,prompt:$("prompt").value};const i=library.findIndex(x=>x.id===item.id);if(i<0)library.unshift(item);else library[i]=item;if(persist()){currentId=item.id;status("حُفظت التجربة في هذا المتصفح");showLibrary()}};
-$("download").onclick=()=>{if(!html){status("أنشئ تجربة أولاً");return}const url=URL.createObjectURL(new Blob([html],{type:"text/html;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download="smart-teacher-experiment.html";a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)};
-function showLibrary(){$("library").classList.remove("hidden");const el=$("libraryItems");el.replaceChildren();if(!library.length){el.textContent="لا توجد تجارب محفوظة";return}for(const item of library){const row=document.createElement("div");row.className="item";const name=document.createElement("strong");name.textContent=item.title;const actions=document.createElement("div"),open=document.createElement("button"),del=document.createElement("button");open.textContent="فتح";open.onclick=()=>{html=item.html;currentId=item.id;$("title").value=item.title;$("prompt").value=item.prompt;render(html);status("تم فتح التجربة")};del.textContent="حذف";del.onclick=()=>{if(!confirm("حذف التجربة؟"))return;library=library.filter(x=>x.id!==item.id);persist();showLibrary()};actions.append(open,del);row.append(name,actions);el.append(row)}}
-$("libraryBtn").onclick=showLibrary;$("closeLibrary").onclick=()=>$("library").classList.add("hidden");$("fullscreen").onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $("stage").requestFullscreen()}catch{status("ملء الشاشة غير مدعوم على هذا الجهاز")}};persist();
+$("connect").onclick = async () => {
+  if (busy) return;
+  busy = "connect";
+  controls();
+  $("accountStatus").textContent = "";
+  try {
+    const data = await request("connect", {});
+    const url = new URL(data.url);
+    if (url.origin !== "https://openrouter.ai" || url.pathname !== "/auth") throw Error("عنوان الربط غير صالح.");
+    try {
+      sessionStorage.setItem(DRAFT, JSON.stringify({
+        prompt: $("prompt").value, current: { ...current, title: $("title").value }
+      }));
+    } catch {}
+    location.assign(url.href);
+  } catch (e) {
+    $("accountStatus").textContent = e.message;
+    busy = "";
+    controls();
+  }
+};
+$("disconnect").onclick = async () => {
+  if (busy) return;
+  busy = "disconnect";
+  controls();
+  try {
+    await request("disconnect", {});
+    channel?.postMessage("refresh");
+    await refreshAccount();
+    $("account").close();
+    status("فُصل حسابك عن المختبر. يمكنك إبطال المفتاح من إعدادات OpenRouter أيضاً.", "success");
+  } catch (e) { $("accountStatus").textContent = e.message; }
+  finally { busy = ""; controls(); }
+};
+
+$("manualBtn").onclick = () => {
+  $("manualPrompt").value = $("prompt").value;
+  $("copyStatus").textContent = $("importStatus").textContent = "";
+  $("copyFallback").hidden = true;
+  $("manual").showModal();
+};
+$("manualPrompt").oninput = () => {
+  $("prompt").value = $("manualPrompt").value;
+  count();
+  $("copyStatus").textContent = "";
+  $("copyFallback").hidden = true;
+};
+$("copy").onclick = async () => {
+  const idea = $("manualPrompt").value.trim();
+  if (idea.length < 12) {
+    $("copyStatus").textContent = "اكتب فكرتك في 12 حرفاً على الأقل.";
+    $("manualPrompt").focus();
+    return;
+  }
+  const task = INSTRUCTIONS + "\n\n" + lessonRequest(idea);
+  try {
+    await navigator.clipboard.writeText(task);
+    $("copyStatus").textContent = "تم النسخ. افتح الخدمة التي تفضّلها.";
+  } catch {
+    $("copyFallback").hidden = false;
+    $("copyFallback").value = task;
+    $("copyFallback").select();
+    $("copyStatus").textContent = "انسخ النص المحدد يدوياً.";
+  }
+};
+$("import").onclick = () => {
+  try {
+    const prompt = $("manualPrompt").value.trim();
+    const html = buildExperiment($("pasted").value);
+    $("manual").close();
+    $("pasted").value = "";
+    preview({ title: prompt.slice(0, 65) || "تجربة مستوردة", prompt, html });
+    status("تم عرض الكود على جهازك. راجع التجربة واختبرها قبل مشاركتها.", "success");
+  } catch (e) { $("importStatus").textContent = e.message; }
+};
+
+function readLibrary() {
+  try {
+    const items = JSON.parse(localStorage.getItem(LIBRARY) || "[]");
+    library = Array.isArray(items) ? items.filter(x => typeof x?.html === "string") : [];
+  } catch { library = []; }
+  $("count").textContent = library.length;
+}
+function saveLibrary(items) {
+  try {
+    localStorage.setItem(LIBRARY, JSON.stringify(items));
+    readLibrary();
+    return true;
+  } catch {
+    $("savedStatus").textContent = "تعذّر الحفظ في المتصفح. يمكنك تنزيل ملف HTML.";
+    return false;
+  }
+}
+$("save").onclick = () => {
+  readLibrary();
+  const item = { ...current, id: current.id || crypto.randomUUID(), title: $("title").value.trim() || "تجربة تعليمية" };
+  if (saveLibrary([item, ...library.filter(x => x.id !== item.id)])) {
+    current = item;
+    $("savedStatus").textContent = "حُفظت التجربة في مكتبتك على هذا الجهاز.";
+  }
+};
+$("download").onclick = () => {
+  const url = URL.createObjectURL(new Blob([standalone(current.html)], { type: "text/html;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "smart-teacher-experiment.html";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+};
+function showLibrary() {
+  readLibrary();
+  const list = $("libraryItems");
+  list.replaceChildren();
+  if (!library.length) list.textContent = "لم تحفظ أي تجربة على هذا الجهاز بعد.";
+  for (const item of library) {
+    const row = document.createElement("div"), name = document.createElement("strong");
+    const open = document.createElement("button"), del = document.createElement("button"), actions = document.createElement("div");
+    row.className = "item";
+    name.textContent = item.title;
+    open.textContent = "فتح";
+    open.onclick = () => {
+      $("library").close();
+      $("prompt").value = item.prompt || "";
+      count();
+      preview(item);
+      status("تم فتح التجربة المحفوظة.", "success");
+    };
+    del.className = "danger";
+    del.textContent = "حذف";
+    del.onclick = () => {
+      if (confirm("حذف هذه التجربة من مكتبتك؟") && saveLibrary(library.filter(x => x.id !== item.id))) showLibrary();
+    };
+    actions.append(open, del);
+    row.append(name, actions);
+    list.append(row);
+  }
+  if (!$("library").open) $("library").showModal();
+}
+$("libraryBtn").onclick = showLibrary;
+$("fullscreen").onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await $("stage").requestFullscreen();
+  } catch { $("savedStatus").textContent = "ملء الشاشة غير مدعوم على هذا الجهاز."; }
+};
+
+async function init() {
+  const result = new URLSearchParams(location.hash.slice(1)).get("link");
+  if (result) history.replaceState(null, "", "/");
+  let draft;
+  try {
+    draft = JSON.parse(sessionStorage.getItem(DRAFT) || "null");
+    sessionStorage.removeItem(DRAFT);
+  } catch {}
+  if (draft?.current?.html) preview(draft.current, false);
+  else preset("ohm", false);
+  $("prompt").value = draft?.prompt || "";
+  count();
+  readLibrary();
+  loadTimers();
+  await refreshAccount(true);
+  if (result === "success" && info?.linked) {
+    channel?.postMessage("refresh");
+    status("تم ربط حساب OpenRouter. يمكنك إنشاء تجربتك الآن باستخدام النماذج المجانية.", "success");
+  } else if (result) {
+    status(result === "cancelled" ? "أُلغي الربط. يمكنك المتابعة دون حساب." :
+      "لم يكتمل الربط. افتح «ربط حسابي» وحاول من المتصفح نفسه.", "error");
+  }
+}
+
+setInterval(controls, 1000);
+window.addEventListener("storage", e => {
+  if (Object.values(timers).includes(e.key)) loadTimers();
+  if (e.key === LIBRARY) readLibrary();
+});
+window.addEventListener("pageshow", e => {
+  if (e.persisted) { busy = ""; $("account").close(); refreshAccount(); }
+});
+if (channel) channel.onmessage = () => { if (!busy) refreshAccount(); };
+init();
