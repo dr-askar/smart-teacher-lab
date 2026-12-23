@@ -1,0 +1,192 @@
+package org.askar.teacherlab;
+
+import java.io.*;
+import java.net.*;
+import java.util.*;
+import java.security.*;
+import java.security.spec.RSAPublicKeySpec;
+import java.math.BigInteger;
+import org.json.*;
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+class Accounts {
+    static final String AUTH="https://auth.openai.com", API="https://api.openai.com/v1",
+        OR="https://openrouter.ai/api/v1", TOKEN=AUTH+"/api/accounts/oauth/token";
+    static final String DIRECT="chatgpt.tokens.use.direct";
+    static String b64(byte[] b){return Base64.getUrlEncoder().withoutPadding().encodeToString(b);}
+    static byte[] decode(String s){return Base64.getUrlDecoder().decode(s);}
+    static String random(){byte[] b=new byte[32];new SecureRandom().nextBytes(b);return b64(b);}
+    static String form(String... args)throws Exception{
+        StringJoiner j=new StringJoiner("&");
+        for(int i=0;i<args.length;i+=2)j.add(args[i]+"="+URLEncoder.encode(args[i+1],"UTF-8"));
+        return j.toString();
+    }
+    static void require(boolean valid)throws IOException{if(!valid)throw new IOException("invalid response");}
+    static class Notice extends IOException {private static final long serialVersionUID=1L;Notice(String s){super(s);}}
+    static String read(InputStream is)throws IOException{
+        try(InputStream in=is;ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[8192];int n;
+            while((n=in.read(buf))!=-1){require(out.size()+n<4000000);out.write(buf,0,n);}
+            return out.toString("UTF-8");
+        }
+    }
+    String call(String url,String bearer,String body,boolean stream)throws Exception{
+        HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
+        c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(60000);
+        c.setUseCaches(false);
+        try{
+            if(bearer!=null)c.setRequestProperty("Authorization","Bearer "+bearer);
+            if(body!=null){
+                c.setDoOutput(true);c.setRequestMethod("POST");
+                c.setRequestProperty("Content-Type",body.startsWith("{")?"application/json":"application/x-www-form-urlencoded");
+                byte[] bytes=body.getBytes(UTF_8);c.setFixedLengthStreamingMode(bytes.length);
+                try(OutputStream out=c.getOutputStream()){out.write(bytes);}
+            }
+            int status=c.getResponseCode();
+            if(status==429)throw new Notice("الخدمة مشغولة أو نفدت حصتك. انتظر تجدد الحصة.");
+            if(status==403||status==401)throw new Notice("التفويض غير متاح لهذا الحساب. تحقق من الصلاحيات ثم أعد الربط.");
+            if(status<200||status>=300)throw new Notice("لم تقبل الخدمة الطلب ("+status+").");
+            if(stream)return parseStream(new BufferedReader(new InputStreamReader(c.getInputStream(),UTF_8)));
+            return read(c.getInputStream());
+        } finally {c.disconnect();}
+    }
+    static String parseStream(BufferedReader r)throws Exception{
+        StringBuilder text=new StringBuilder();String line;int total=0;
+        while((line=r.readLine())!=null){
+            require((total+=line.length())<5000000);
+            if(!line.startsWith("data:"))continue;
+            String value=line.substring(5).trim();
+            if(value.equals("[DONE]"))break;
+            JSONObject evt=new JSONObject(value);
+            String type=evt.optString("type");
+            if(type.equals("response.output_text.delta"))text.append(evt.getString("delta"));
+            if(type.equals("response.completed")&&text.length()>0)return text.toString();
+            if(type.matches("response.failed|error|response.incomplete"))break;
+        }
+        throw new Notice("لم يكتمل رد ChatGPT. جرّب فكرة أبسط.");
+    }
+    static class Flow implements AutoCloseable{
+        final String state=random(),nonce=random(),verifier=random(),redirect,link;
+        final ServerSocket socket;
+        final boolean chat;
+        final JSONObject old;
+        Flow(boolean chat,String host,JSONObject old)throws Exception{
+            this.chat=chat;this.old=old;
+            socket=new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"));
+            redirect=(chat?"http://127.0.0.1:":"http://localhost:")+socket.getLocalPort()+"/auth/callback";
+            String challenge=b64(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(UTF_8)));
+            String common=form("code_challenge",challenge,"code_challenge_method","S256","state",state);
+            if(chat){
+                link=AUTH+"/api/accounts/authorize?"+common+"&"+form("nonce",nonce,"response_type","code","resource",API,
+                    "scope","openid profile email offline_access resource.invoke "+DIRECT,"redirect_uri",redirect,
+                    "ext_agent_host_id",host,"client_id",old==null?"dynamic_agent_client":old.getString("client_id"))
+                    +"&"+(old==null?form("agent_name_hint","Smart Teacher Lab"):form("id_token_hint",old.getString("id_token")));
+            }else link="https://openrouter.ai/auth?"+common+"&"+form("callback_url",redirect,"expiration","7-days","key_label","Smart Teacher Lab Android");
+        }
+        public void close()throws IOException{socket.close();}
+        Map<String,String> waitCode()throws Exception{
+            long deadline=System.nanoTime()+180000000000L;
+            while(System.nanoTime()<deadline){
+                socket.setSoTimeout((int)Math.max(1,(deadline-System.nanoTime())/1000000));
+                try(Socket client=socket.accept()){
+                    client.setSoTimeout(2500);
+                    InputStream input=client.getInputStream();
+                    StringBuilder first=new StringBuilder();
+                    for(int i=0;i<8192;i++){int b=input.read();if(b==-1||b==13||b==10)break;first.append((char)b);}
+                    String[] parts=first.toString().split(" ");
+                    if(parts.length<2||!parts[0].equals("GET")||!parts[1].startsWith("/auth/callback?"))continue;
+                    Map<String,String> params=new HashMap<>();
+                    for(String pair:parts[1].split("\\?",2)[1].split("&")){
+                        String[] kv=pair.split("=",2);
+                        if(kv.length==2)params.put(kv[0],URLDecoder.decode(kv[1],"UTF-8"));
+                    }
+                    if(!state.equals(params.get("state")))continue;
+                    String page="HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n<meta name=viewport content='width=device-width'><h2 dir=rtl>ارجع إلى تطبيق مختبر المعلم الذكي لمتابعة الربط.</h2>";
+                    client.getOutputStream().write(page.getBytes(UTF_8));
+                    if(params.containsKey("error")||!params.containsKey("code"))throw new Notice("لم تمنح الحساب إذن الربط.");
+                    return params;
+                }catch(IllegalArgumentException ignored){}
+            }
+            throw new SocketTimeoutException();
+        }
+    }
+    JSONObject verify(String jwt,String client,String nonce)throws Exception{
+        String[] parts=jwt.split("\\.",-1);require(parts.length==3);
+        JSONObject h=new JSONObject(new String(decode(parts[0]),UTF_8));
+        require("RS256".equals(h.getString("alg")));
+        JSONArray keys=new JSONObject(call(AUTH+"/.well-known/jwks.json",null,null,false)).getJSONArray("keys");
+        boolean ok=false;
+        for(int i=0;i<keys.length();i++){
+            JSONObject k=keys.getJSONObject(i);
+            if(!h.getString("kid").equals(k.optString("kid"))||!"RSA".equals(k.optString("kty")))continue;
+            Signature sig=Signature.getInstance("SHA256withRSA");
+            sig.initVerify(KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(new BigInteger(1,decode(k.getString("n"))),new BigInteger(1,decode(k.getString("e"))))));
+            sig.update((parts[0]+"."+parts[1]).getBytes(UTF_8));ok=sig.verify(decode(parts[2]));break;
+        }
+        require(ok);
+        JSONObject p=new JSONObject(new String(decode(parts[1]),UTF_8));
+        Object aud=p.get("aud");
+        boolean match=client.equals(aud);
+        if(aud instanceof JSONArray){
+            JSONArray list=(JSONArray)aud;
+            for(int i=0;i<list.length();i++)if(client.equals(list.getString(i)))match=true;
+            if(list.length()>1)require(client.equals(p.getString("azp")));
+        }
+        require(match&&AUTH.equals(p.getString("iss"))&&p.getLong("exp")>System.currentTimeMillis()/1000
+            &&nonce.equals(p.getString("nonce"))&&!p.getString("sub").isEmpty());
+        return p;
+    }
+    JSONObject exchange(Flow f,Map<String,String> params)throws Exception{
+        require(f.state.equals(params.get("state")));
+        String code=params.get("code");
+        if(!f.chat){
+            JSONObject req=new JSONObject().put("code",code).put("code_verifier",f.verifier).put("code_challenge_method","S256");
+            String key=new JSONObject(call(OR+"/auth/keys",null,req.toString(),false)).getString("key");
+            require(!key.isEmpty());return new JSONObject().put("key",key);
+        }
+        String id=f.old==null?params.get("client_id"):f.old.getString("client_id");
+        require(id!=null&&!id.isEmpty()&&!id.equals("dynamic_agent_client")&&id.equals(params.getOrDefault("client_id",id)));
+        JSONObject t=new JSONObject(call(TOKEN,null,form("code",code,"grant_type","authorization_code",
+            "client_id",id,"code_verifier",f.verifier,"redirect_uri",f.redirect,"resource",API),false));
+        JSONObject identity=verify(t.getString("id_token"),id,f.nonce);
+        if(f.old!=null)require(f.old.getString("sub").equals(identity.getString("sub")));
+        t.put("client_id",id).put("sub",identity.getString("sub"));
+        return checked(t);
+    }
+    JSONObject checked(JSONObject t)throws Exception{
+        if(!Arrays.asList(t.optString("scope").split(" ")).contains(DIRECT))throw new Notice("تم تسجيل الدخول دون إذن استخدام الاشتراك. فعّل الإذن عند الربط.");
+        require(!t.getString("access_token").isEmpty());
+        return t.put("expiry",System.currentTimeMillis()+1000L*t.getLong("expires_in"));
+    }
+    JSONObject refresh(JSONObject t)throws Exception{
+        JSONObject n=new JSONObject(call(TOKEN,null,form("grant_type","refresh_token","client_id",t.getString("client_id"),
+            "resource",API,"refresh_token",t.getString("refresh_token")),false));
+        for(String key:new String[]{"scope","id_token","refresh_token","client_id","sub"})if(!n.has(key))n.put(key,t.get(key));
+        return checked(n);
+    }
+    void revoke(JSONObject t)throws Exception{
+        if(!t.has("refresh_token"))return;
+        String endpoint=new JSONObject(call(AUTH+"/.well-known/openid-configuration",null,null,false)).getString("revocation_endpoint");
+        require(endpoint.startsWith(AUTH+"/"));
+        call(endpoint,null,form("token",t.getString("refresh_token"),"token_type_hint","refresh_token","client_id",t.getString("client_id")),false);
+    }
+    String generate(JSONObject token,String instructions,String idea)throws Exception{
+        JSONObject user=new JSONObject().put("role","user").put("content",idea);
+        if(token.has("key")){
+            JSONArray messages=new JSONArray().put(new JSONObject().put("role","system").put("content",instructions)).put(user);
+            JSONObject req=new JSONObject().put("model","openrouter/free").put("messages",messages).put("max_tokens",5400);
+            return new JSONObject(call(OR+"/chat/completions",token.getString("key"),req.toString(),false))
+                .getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
+        }
+        String access=token.getString("access_token");
+        JSONArray models=new JSONObject(call(API+"/models",access,null,false)).getJSONArray("models");
+        for(int i=0;i<models.length();i++){
+            JSONObject model=models.getJSONObject(i);
+            if(!"list".equals(model.optString("visibility")))continue;
+            JSONObject body=new JSONObject().put("model",model.getString("slug")).put("instructions",instructions)
+                .put("input",new JSONArray().put(user)).put("stream",true).put("store",false);
+            return call(API+"/responses",access,body.toString(),true);
+        }
+        throw new Notice("لا يوجد نموذج متاح لهذا الحساب.");
+    }
+}
