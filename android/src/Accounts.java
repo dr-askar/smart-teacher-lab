@@ -170,7 +170,54 @@ class Accounts {
         require(endpoint.startsWith(AUTH+"/"));
         call(endpoint,null,form("token",t.getString("refresh_token"),"token_type_hint","refresh_token","client_id",t.getString("client_id")),false);
     }
+    static final String GROQ="Groq", CF="Cloudflare", MUSE="meta-models/muse-spark-open", GPT="openai/gpt-oss-120b";
+    static final String GROQ_BASE="https://api.groq.com/openai/v1", CF_BASE="https://api.cloudflare.com/client/v4";
+    static String next(String current,List<String> linked){
+        if(linked.isEmpty())return "";
+        return linked.get((linked.indexOf(current)+1)%linked.size());
+    }
+    static String account(JSONObject t)throws Exception{
+        String id=t.optString("account");
+        if(!id.matches("[0-9a-fA-F]{32}"))throw new Notice("تحقق من معرّف حساب Cloudflare. يتألف من 32 خانة.");
+        return id;
+    }
+    void check(JSONObject t)throws Exception{
+        String key=t.optString("secret");
+        if(!key.matches("[!-~]{16,512}"))throw new Notice("تحقق من الرمز الشخصي وأزل أي فراغات.");
+        if(CF.equals(t.optString("service"))){
+            account(t);
+            JSONObject r=new JSONObject(call(CF_BASE+"/user/tokens/verify",key,null,false));
+            if(!r.optBoolean("success")||!"active".equals(r.getJSONObject("result").optString("status")))
+                throw new Notice("رمز Cloudflare غير نشط.");
+        }else{
+            require(GROQ.equals(t.getString("service")));
+            String model=t.getString("model");
+            require(GPT.equals(model)||MUSE.equals(model));
+            JSONArray models=new JSONObject(call(GROQ_BASE+"/models",key,null,false)).getJSONArray("data");
+            for(int i=0;i<models.length();i++)if(model.equals(models.getJSONObject(i).optString("id")))return;
+            throw new Notice("هذا النموذج غير ظاهر في حساب Groq. جرّب نموذجاً آخر.");
+        }
+    }
+    String direct(JSONObject t,String instructions,String idea)throws Exception{
+        boolean cf=CF.equals(t.getString("service"));
+        require(cf||GROQ.equals(t.getString("service")));
+        String model=cf?"@cf/"+GPT:t.getString("model");
+        require(cf||GPT.equals(model)||MUSE.equals(model));
+        String endpoint=cf?CF_BASE+"/accounts/"+account(t)+"/ai/v1/chat/completions":GROQ_BASE+"/chat/completions";
+        JSONArray messages=new JSONArray().put(new JSONObject().put("role","system").put("content",instructions))
+                .put(new JSONObject().put("role","user").put("content",idea));
+        JSONObject req=new JSONObject().put("model",model).put("messages",messages).put("stream",false)
+                .put(cf?"max_tokens":"max_completion_tokens",5400);
+        if(!cf)req.put("reasoning_effort","low").put("include_reasoning",false);
+        JSONObject data=new JSONObject(call(endpoint,t.getString("secret"),req.toString(),false));
+        if(data.optJSONObject("result")!=null)data=data.getJSONObject("result");
+        if(data.has("response"))return data.getString("response");
+        JSONObject choice=data.getJSONArray("choices").getJSONObject(0);
+        if("length".equals(choice.optString("finish_reason")))throw new Notice("وصل كود غير مكتمل. اختصر فكرة الدرس.");
+        return choice.getJSONObject("message").getString("content");
+    }
     String generate(JSONObject token,String instructions,String idea)throws Exception{
+        if(token.has("service"))return direct(token,instructions,idea);
         JSONObject user=new JSONObject().put("role","user").put("content",idea);
         if(token.has("key")){
             JSONArray messages=new JSONArray().put(new JSONObject().put("role","system").put("content",instructions)).put(user);

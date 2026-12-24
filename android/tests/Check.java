@@ -40,5 +40,50 @@ class Check extends Accounts {
         }
         require(attempts==2);System.out.println("PASS: ChatGPT and OpenRouter simulated grants, loopback, state, nonce, JWT, SSE and single generation");
     }
-    public static void main(String[] args)throws Exception{new Check().test();}
+    static class Direct extends Accounts {
+        int generations,checks;
+        boolean reject;
+        String call(String url,String key,String body,boolean stream)throws Exception{
+            require(!stream&&"test_credential_only".equals(key));
+            if(body==null){
+                checks++;
+                if(url.equals(CF_BASE+"/user/tokens/verify"))return "{\"success\":true,\"result\":{\"status\":\"active\"}}";
+                require(url.equals(GROQ_BASE+"/models"));
+                return "{\"data\":[{\"id\":\""+MUSE+"\"},{\"id\":\""+GPT+"\"}]}";
+            }
+            generations++;
+            if(reject)throw new Notice("429");
+            JSONObject payload=new JSONObject(body);
+            require(!body.contains(key)&&!payload.getBoolean("stream"));
+            if(url.startsWith(CF_BASE)){
+                require(url.equals(CF_BASE+"/accounts/0123456789abcdef0123456789abcdef/ai/v1/chat/completions"));
+                require(payload.getString("model").equals("@cf/"+GPT));
+                return "{\"result\":{\"response\":\"<button>Cloudflare</button>\"}}";
+            }
+            require(url.equals(GROQ_BASE+"/chat/completions"));
+            return "{\"choices\":[{\"message\":{\"content\":\""+payload.getString("model")+"\"}}]}";
+        }
+        void runTests()throws Exception{
+            JSONObject t=new JSONObject().put("service",GROQ).put("secret","test_credential_only");
+            for(String m:new String[]{GPT,MUSE}){
+                check(t.put("model",m));
+                require(generate(t,"design","test").equals(m));
+            }
+            t.put("service",CF).put("account","bad/id");
+            try{check(t);throw new AssertionError();}catch(Notice expected){}
+            require(checks==2);
+            check(t.put("account","0123456789abcdef0123456789abcdef"));
+            require(generate(t,"design","test").contains("Cloudflare"));
+            require(generations==3&&checks==3);
+            reject=true;
+            try{generate(t,"design","test");throw new AssertionError();}catch(Notice expected){}
+            require(generations==4);
+            require(next(GROQ,Arrays.asList(GROQ,CF)).equals(CF));
+            require(next(CF,Arrays.asList(GROQ,CF)).equals(GROQ));
+            require(next(CF,Collections.singletonList(GROQ)).equals(GROQ));
+            require(next(CF,Collections.emptyList()).isEmpty());
+            System.out.println("PASS: CF, Groq GPT-OSS and Muse, input validation, next selection, no silent retry");
+        }
+    }
+    public static void main(String[] args)throws Exception{new Check().test();new Direct().runTests();}
 }

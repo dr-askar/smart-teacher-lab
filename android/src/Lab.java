@@ -84,8 +84,8 @@ public class Lab extends Activity {
         r=row();button(r,"قانون أوم",Color.WHITE,()->example("ohm","قانون أوم"));
         button(r,"مقياس pH",Color.WHITE,()->example("ph","مقياس pH"));
         button(r,"المنطق",Color.WHITE,()->example("logic","البوابات المنطقية"));
-        button(root,"نسخ ولصق  •  ChatGPT  /  Gemini  /  Grok",Color.WHITE,this::manual);
-        button(root,"المختبر على الويب  •  وضع الضيف",Color.WHITE,()->open(SITE));
+
+        button(root,"فتح الموقع  •  حصة الضيوف المشتركة",Color.WHITE,()->open(SITE));
         label("تصميم المهندس مؤيد ظفر الله عسكر\nصدقة جارية لروح المرحوم الأستاذ المربي ظفر الله محمد عسكر",13,0xff536881).setGravity(Gravity.CENTER);
         try{design=asset("prompt.txt");}catch(Exception e){design="Create a self-contained Arabic interactive HTML teaching simulation.";}
         tick.run();
@@ -99,7 +99,7 @@ public class Lab extends Activity {
         if(!Intent.ACTION_SEND.equals(request.getAction()))return;
         CharSequence value=request.getCharSequenceExtra(Intent.EXTRA_TEXT);
         if(value==null||value.length()>120000||!value.toString().contains("<")){
-            toast("وصل رابط أو نص فقط. انسخ كود HTML كاملاً ثم الصقه في المختبر.");return;
+            toast("شارك نص كود HTML كاملاً بدلاً من رابط المحادثة.");return;
         }
         String source=value.toString();
         new AlertDialog.Builder(this).setTitle("معاينة الكود المشارَك؟")
@@ -125,10 +125,10 @@ public class Lab extends Activity {
         if(dead)return;
         long sec=left();
         boolean linked=prefs.contains(provider);
-        badge.setText(linked?"الحساب المستخدم  •  "+provider:"تجارب جاهزة  •  اختر حسابك للتوليد");
+        badge.setText(linked?(automatic()?"تلقائي  •  ":"حسابي  •  ")+provider:"تجارب جاهزة  •  اختر حسابك للتوليد");
         generate.setText(working?"جارٍ تنفيذ الطلب…":linked?"إنشاء عبر "+provider:"ربط حساب للتوليد");
         generate.setEnabled(!working&&sec==0);generate.setAlpha(generate.isEnabled()?1f:.58f);
-        accounts.setText(flow!=null?"إلغاء انتظار تسجيل الدخول":"إدارة الحسابات");
+        accounts.setText(flow!=null?"إلغاء انتظار تسجيل الدخول":"حساباتي");
         clock.setText(sec>0?"المحاولة التالية بعد "+sec+" ثانية":"محاولة واحدة كل دقيقة على هذا الجهاز");
         handler.postDelayed(this,500);
     }};
@@ -164,38 +164,114 @@ public class Lab extends Activity {
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,secret(),new GCMParameterSpec(128,Accounts.decode(parts[0])));
         c.updateAAD(id.getBytes(UTF_8));return new JSONObject(new String(c.doFinal(Accounts.decode(parts[1])),UTF_8));
     }
+    static final String[] IDS={ROUTER,Accounts.GROQ,Accounts.CF,CHAT};
+    static final String GROQ_KEYS="https://console.groq.com/keys",CF_KEYS="https://dash.cloudflare.com/profile/api-tokens";
+    boolean automatic(){return prefs.getBoolean("auto",false);}
+    List<String> linked(){
+        List<String> names=new ArrayList<>();
+        for(String id:IDS)if(prefs.contains(id))names.add(id);
+        return names;
+    }
     void select(String id){provider=id;prefs.edit().putString("active",id).apply();}
     void choose(){
         if(flow!=null){cancel();return;}
         if(working){toast("انتظر اكتمال الطلب");return;}
-        String[] ids={CHAT,ROUTER};
-        String[] labels=new String[2];
-        for(int i=0;i<2;i++)labels[i]=ids[i]+(prefs.contains(ids[i])?"  •  مرتبط":"  •  ربط الحساب");
-        new AlertDialog.Builder(this).setTitle("حسابات التوليد").setItems(labels,(d,i)->manage(ids[i])).show();
+        String[] labels=new String[IDS.length+1];
+        labels[0]=automatic()?"✓  اختيار تلقائي  •  إيقاف":"تفعيل الاختيار التلقائي";
+        for(int i=0;i<IDS.length;i++){
+            String id=IDS[i];
+            labels[i+1]=id+(prefs.contains(id)?(provider.equals(id)?"  •  مستخدم الآن":"  •  مرتبط"):
+                i==0?"  •  دخول عبر Google":i==3?"  •  ربط تجريبي":i==1?"  •  مفتاح شخصي":"  •  رمز ومعرّف");
+        }
+        new AlertDialog.Builder(this).setTitle("حساباتي").setItems(labels,(d,i)->{
+            if(i!=0){manage(IDS[i-1]);return;}
+            if(automatic()){prefs.edit().putBoolean("auto",false).apply();notice("تم إيقاف التبديل التلقائي.");return;}
+            if(linked().size()<2){toast("اربط خدمتين على الأقل للتبديل بينهما.");return;}
+            new AlertDialog.Builder(this).setTitle("التبديل عند الفشل")
+                .setMessage("يبدأ التطبيق بالحساب المحدد ويستمر معه عند النجاح. إذا فشلت المحاولة يختار الحساب التالي من حساباتك المرتبطة. لن يرسل الوصف إلا عند ضغطك بعد دقيقة. تسري حدود وخطة كل حساب، بما فيها حصة ChatGPT إن ربطته.")
+                .setPositiveButton("تفعيل",(x,y)->{prefs.edit().putBoolean("auto",true).apply();notice("تم التفعيل. يظهر اسم الخدمة على زر الإنشاء.");})
+                .setNegativeButton("إلغاء",null).show();
+        }).show();
     }
     void manage(String id){
-        boolean chat=id.equals(CHAT),linked=prefs.contains(id);
+        boolean chat=id.equals(CHAT),linked=prefs.contains(id),direct=id.equals(Accounts.GROQ)||id.equals(Accounts.CF);
+        if(direct&&!linked){setup(id);return;}
         AlertDialog.Builder a=new AlertDialog.Builder(this).setTitle(id);
         if(!linked){
             a.setMessage(chat?"ربط تجريبي عبر متصفح الهاتف. بعد موافقتك تستهلك التجارب من حصة اشتراكك المؤهّل. ارجع إلى التطبيق بعد الموافقة.":"اختر Google أو حسابك في OpenRouter. يستخدم التطبيق النماذج المجانية فقط. ارجع إلى التطبيق بعد الموافقة.");
             a.setPositiveButton(chat?"متابعة مع ChatGPT":"متابعة مع OpenRouter",(d,i)->login(id,false));
             a.setNegativeButton("إلغاء",null);
         }else{
-            a.setItems(new String[]{"استخدام هذا الحساب",chat?"تجديد التفويض":"إدارة التفويض في OpenRouter",
-                chat?"إدارة استخدام ChatGPT":"فتح OpenRouter","فصل الحساب"},(d,i)->{
-                if(i==0){select(id);notice("سيتم إرسال وصف التجربة إلى "+id);}
-                if(i==1){if(chat)login(id,true);else open("https://openrouter.ai/keys");}
-                if(i==2)open(chat?"https://chatgpt.com/#settings/Usage":"https://openrouter.ai/");
+            a.setItems(new String[]{"استخدام هذا الحساب فقط",direct?"تحديث بيانات الربط":chat?"تجديد التفويض":"إدارة التفويض في OpenRouter",
+                direct?"فحص الاتصال":chat?"إدارة استخدام ChatGPT":"فتح OpenRouter","فصل الحساب"},(d,i)->{
+                if(i==0){prefs.edit().putBoolean("auto",false).apply();select(id);notice("سيتم إرسال وصف التجربة إلى "+id);}
+                if(i==1){if(direct)setup(id);else if(chat)login(id,true);else open("https://openrouter.ai/keys");}
+                if(i==2){
+                    if(direct)job("جارٍ الفحص…",()->{api.check(token(id));ui(()->notice(verified(id)));});
+                    else open(chat?"https://chatgpt.com/#settings/Usage":"https://openrouter.ai/");
+                }
                 if(i==3)job("جارٍ الفصل…",()->{
                     boolean revoked=false;
                     try{if(chat){api.revoke(token(id));revoked=true;}}catch(Exception ignored){}
                     prefs.edit().remove(id).commit();
                     String msg=revoked?"تم فصل الحساب.":"تم الفصل محلياً. ألغِ التفويض أيضاً من إعدادات "+id;
-                    ui(()->{if(id.equals(provider))select(chat?ROUTER:CHAT);notice(msg);});
+                    ui(()->{
+                        if(id.equals(provider))select(Accounts.next(id,linked()));
+                        if(linked().size()<2)prefs.edit().putBoolean("auto",false).apply();
+                        notice(msg);
+                    });
                 });
             });
         }
         a.show();
+    }
+    String verified(String id){
+        return id.equals(Accounts.CF)?"رمز Cloudflare نشط. يتأكد المعرّف وصلاحية التوليد عند أول طلب.":"تم التحقق من مفتاح Groq ووجود النموذج. لم تُرسل تجربة.";
+    }
+    EditText field(LinearLayout box,String hint,boolean secret){
+        EditText e=new EditText(this);e.setSingleLine(true);e.setHint(hint);e.setTextDirection(View.TEXT_DIRECTION_LTR);
+        e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        e.setSaveEnabled(false);
+        e.setInputType(android.text.InputType.TYPE_CLASS_TEXT|(secret?android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD:android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
+        e.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        add(box,e);return e;
+    }
+    void setup(String id){
+        boolean cf=id.equals(Accounts.CF);
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        box.setPadding(dp(18),0,dp(18),dp(10));scroll.addView(box);
+        TextView help=new TextView(this);help.setTextColor(INK);help.setTextSize(15);
+        help.setText(cf?"من لوحة Cloudflare انسخ Account ID ثم أنشئ User API Token مخصصاً لحسابك بصلاحيات Workers AI فقط (Read وEdit). لا تستخدم Global API Key.":"أنشئ مفتاحاً شخصياً في GroqCloud. اختر GPT-OSS أو Muse إذا كان متاحاً في خطتك المجانية.");
+        add(box,help);
+        button(box,cf?"فتح صفحة الرموز":"إنشاء مفتاح Groq",BLUE,()->open(cf?CF_KEYS:GROQ_KEYS));
+        if(cf)button(box,"لوحة الحساب",GREEN,()->open("https://dash.cloudflare.com/"));
+        EditText accountId=cf?field(box,"Account ID",false):null;
+        EditText key=field(box,cf?"User API Token":"Groq API Key",true);
+        Spinner models=new Spinner(this);
+        if(!cf){
+            models.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"GPT-OSS 120B","Muse Spark Open"}));
+            add(box,models);
+        }
+        CheckBox free=new CheckBox(this);
+        free.setText("أستخدم خطة مجانية. التطبيق لا يتحقق من الفوترة وقد يحاسبني المزوّد إذا فعّلت الدفع.");
+        add(box,free);
+        TextView note=new TextView(this);note.setText("يُحفظ الرمز مشفراً على الهاتف ويُرسل إلى المزوّد فقط.");add(box,note);
+        AlertDialog a=new AlertDialog.Builder(this).setTitle("ربط "+id).setView(scroll).setPositiveButton("فحص وحفظ",null).setNegativeButton("إلغاء",null).create();
+        a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        a.show();
+        a.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!free.isChecked()){toast("تأكد من الخطة المجانية أولاً.");return;}
+            String secret=key.getText().toString().trim(),account=cf?accountId.getText().toString().trim():"";
+            String model=models.getSelectedItemPosition()==1?Accounts.MUSE:Accounts.GPT;
+            if(secret.isEmpty()||(cf&&!account.matches("[a-fA-F0-9]{32}"))){toast("راجع بيانات الربط");return;}
+            key.setText("");a.dismiss();
+            job("جارٍ فحص "+id+"…",()->{
+                JSONObject t=new JSONObject().put("service",id).put("account",account).put("secret",secret).put("model",model);
+                api.check(t);saveToken(id,t);
+                ui(()->{select(id);notice(verified(id));});
+            });
+        });
     }
     void login(String id,boolean renew){
         job("أكمل الموافقة بالمتصفح ثم ارجع إلى المختبر.",()->{
@@ -214,29 +290,20 @@ public class Lab extends Activity {
         if(idea.length()<12||idea.length()>3500){notice("اكتب وصفاً بين 12 و3500 حرف.");return;}
         prefs.edit().putLong("next",System.currentTimeMillis()+60000).commit();
         job("جارٍ إنشاء التجربة عبر "+id+"…",()->{
+            try {
             JSONObject t=token(id);
             if(id.equals(CHAT)&&t.getLong("expiry")<System.currentTimeMillis()+90000){
                 t=api.refresh(t);saveToken(id,t);
             }
             String doc=wrap(api.generate(t,design,idea));
             ui(()->{document=doc;title=idea.substring(0,Math.min(50,idea.length()));notice("تم التوليد عبر "+id+". راجع التجربة قبل التدريس.");preview();});
-        });
-    }
-    void manual(){
-        new AlertDialog.Builder(this).setTitle("استخدم حسابك بالنسخ واللصق")
-        .setItems(new String[]{"نسخ الطلب وفتح ChatGPT","نسخ الطلب وفتح Gemini","نسخ الطلب وفتح Grok","لصق كود التجربة"},(d,i)->{
-            if(i<3){
-                String idea=prompt.getText().toString().trim();if(idea.isEmpty()){toast("اكتب فكرتك أولاً");return;}
-                ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("طلب التجربة",design+"\n"+idea));
-                toast("الصق الطلب ثم شارك الكود مع المختبر أو انسخه.");
-                open(new String[]{"https://chatgpt.com/","https://gemini.google.com/app","https://grok.com/"}[i]);
-            }else{
-                EditText e=new EditText(this);e.setHint("HTML");e.setMaxLines(6);
-                new AlertDialog.Builder(this).setTitle("الصق الكود هنا").setView(e).setPositiveButton("عرض",(x,y)->{
-                    try{document=wrap(e.getText().toString());title="تجربة مستوردة";preview();}catch(Exception ex){toast("تأكد من نسخ كامل كود التجربة");}
-                }).show();
+            }catch(Exception e){
+                if(!automatic()||linked().size()<2)throw e;
+                String next=Accounts.next(id,linked());
+                String reason=e instanceof Accounts.Notice?e.getMessage():"تعذّر إكمال التجربة.";
+                ui(()->{select(next);notice(id+" — "+reason+" المحاولة التالية عبر "+next+" عند ضغطك. لم يُرسل طلب آخر.");});
             }
-        }).show();
+        });
     }
     static String wrap(String raw)throws Exception{
         if(raw.length()>120000)throw new Accounts.Notice("التجربة كبيرة جداً.");
