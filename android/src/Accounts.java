@@ -207,8 +207,8 @@ class Accounts {
         JSONArray messages=new JSONArray().put(new JSONObject().put("role","system").put("content",instructions))
                 .put(new JSONObject().put("role","user").put("content",idea));
         JSONObject req=new JSONObject().put("model",model).put("messages",messages).put("stream",false)
-                .put(cf?"max_tokens":"max_completion_tokens",5400);
-        if(!cf)req.put("reasoning_effort","low").put("include_reasoning",false);
+                .put(cf?"max_tokens":"max_completion_tokens",8000);
+        if(!cf&&GPT.equals(model))req.put("reasoning_effort","medium").put("include_reasoning",false);
         JSONObject data=new JSONObject(call(endpoint,t.getString("secret"),req.toString(),false));
         if(data.optJSONObject("result")!=null)data=data.getJSONObject("result");
         if(data.has("response"))return data.getString("response");
@@ -217,13 +217,18 @@ class Accounts {
         return choice.getJSONObject("message").getString("content");
     }
     String generate(JSONObject token,String instructions,String idea)throws Exception{
+        return generate(token,instructions,idea,0);
+    }
+    String generate(JSONObject token,String instructions,String idea,int pick)throws Exception{
         if(token.has("service"))return direct(token,instructions,idea);
         JSONObject user=new JSONObject().put("role","user").put("content",idea);
         if(token.has("key")){
             JSONArray messages=new JSONArray().put(new JSONObject().put("role","system").put("content",instructions)).put(user);
-            JSONObject req=new JSONObject().put("model","openrouter/free").put("messages",messages).put("max_tokens",5400);
-            return new JSONObject(call(OR+"/chat/completions",token.getString("key"),req.toString(),false))
-                .getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
+            JSONObject req=new JSONObject().put("model",Lesson.FREE[pick]).put("messages",messages).put("max_tokens",8000);
+            JSONObject choice=new JSONObject(call(OR+"/chat/completions",token.getString("key"),req.toString(),false))
+                .getJSONArray("choices").getJSONObject(0);
+            if("length".equals(choice.optString("finish_reason")))throw new Notice("انتهت مساحة الرد قبل اكتمال التجربة.");
+            return choice.getJSONObject("message").getString("content");
         }
         String access=token.getString("access_token");
         JSONArray models=new JSONObject(call(API+"/models",access,null,false)).getJSONArray("models");

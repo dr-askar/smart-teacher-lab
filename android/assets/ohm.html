@@ -6,7 +6,7 @@
         small{font-size:12px;color:#425777}label{margin:8px 0}
         .formula{font-size:14px;color:#174cc7;direction:ltr}
         svg{display:block;width:100%;height:164px;margin:3px 0}
-        input[type=range]{accent-color:#174cc7;direction:ltr;height:24px;margin:4px 0}
+        input[type=range]{accent-color:#174cc7;direction:ltr;height:44px;margin:4px 0}
         .result{border:1px solid #cae0f8;background:#eaf3ff;padding:7px 12px;border-radius:10px;margin-top:10px}
         .result output{font-size:19px}
       </style>
@@ -45,11 +45,22 @@
       <label for="resistance"><span class="row">المقاومة <output id="r"></output></span>
         <input type="range" id="resistance" min="1" max="30" value="6"></label>
       <div class="row result">شدة التيار <output id="result"></output></div>
+      <div class="row result">الاستطاعة <output id="power"></output></div>
+      <p id="relation" dir="ltr" class="formula"></p>
+      <section style="border-top:1px solid #c6d6ef;padding-top:12px">
+        <b>تحدّي الدارة</b> • اضبط التيار على ١٫٥ أمبير باستطاعة لا تتجاوز ١٥ واط.
+        <div><button id="check" style="background:#174cc7;color:white">تحقّق</button><button id="reset">إعادة الضبط</button></div>
+        <div id="hint" role="status"></div>
+        <small>نفترض مقاومة أومية ثابتة الحرارة ومصدراً مثالياً. حركة النقاط توضيحية فقط.</small>
+      </section>
       <script>
         const el = id => document.getElementById(id);
         const flow = el("flow").animate?.([{strokeDashoffset:0},{strokeDashoffset:-16}],{duration:900,iterations:Infinity});
         function update() {
           const v = +el("voltage").value, r = +el("resistance").value, i = v/r;
+          el("hint").textContent="";
+          el("power").textContent=(v*i).toFixed(2)+" واط";
+          el("relation").textContent="I = "+v+" / "+r+" ≈ "+i.toFixed(2)+" A   •   P = V × I";
           el("v").textContent = v+" فولت";
           el("r").textContent = r+" أوم";
           el("result").textContent = i.toFixed(2)+" أمبير";
@@ -59,5 +70,10 @@
           if (flow) flow.playbackRate = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : Math.min(i,8);
         }
         el("voltage").oninput = el("resistance").oninput = update;
+        el("check").onclick=()=>{
+          const v=+el("voltage").value,r=+el("resistance").value,i=v/r;
+          el("hint").textContent=i<1.5?"التيار منخفض. جرّب خفض المقاومة أو رفع الجهد.":i>1.5?"التيار أعلى من المطلوب. جرّب زيادة المقاومة.":v*i>15?"التيار صحيح، لكن الاستطاعة مرتفعة. خفّض الجهد والمقاومة بالنسبة نفسها.":"نجحت! حافظت على النسبة بين الجهد والمقاومة وحققت شرط الاستطاعة.";
+        };
+        el("reset").onclick=()=>{el("voltage").value=12;el("resistance").value=6;update()};
         update();
       </script></html>

@@ -20,7 +20,7 @@ class Check extends Accounts {
             require(url.equals(API+"/responses")&&!new JSONObject(body).getBoolean("store"));
             return parseStream(new BufferedReader(new StringReader("data: {\"type\":\"response.output_text.delta\",\"delta\":\"<button>test</button>\"}\n\ndata: {\"type\":\"response.completed\"}\n")));
         }
-        require(new JSONObject(body).getString("model").equals("openrouter/free"));
+        require(new JSONObject(body).getString("model").equals(Lesson.FREE[0]));
         return "{\"choices\":[{\"message\":{\"content\":\"<button>test</button>\"}}]}";
     }
     void test()throws Exception{
@@ -61,6 +61,8 @@ class Check extends Accounts {
                 return "{\"result\":{\"response\":\"<button>Cloudflare</button>\"}}";
             }
             require(url.equals(GROQ_BASE+"/chat/completions"));
+            if(payload.getString("model").equals(GPT))require("medium".equals(payload.getString("reasoning_effort")));
+            else require(!payload.has("reasoning_effort"));
             return "{\"choices\":[{\"message\":{\"content\":\""+payload.getString("model")+"\"}}]}";
         }
         void runTests()throws Exception{

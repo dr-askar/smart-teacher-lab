@@ -1,0 +1,39 @@
+<style>
+body{background:#f2f6fc;color:#12294b;margin:0}
+main{max-width:620px;margin:auto;padding:20px;line-height:1.6}
+header{display:flex;justify-content:space-between;font-weight:bold;color:#1745ad}
+progress{width:100%;accent-color:#087960;height:12px}
+h1{font-size:21px;margin:22px 0}
+button{font:inherit;width:100%;text-align:start;margin:5px 0;padding:13px;border:1px solid #c6d6ef;border-radius:14px;background:white;color:#142e57;overflow-wrap:anywhere}
+button:disabled{opacity:1}button.good{background:#d7f6ec;border-color:#067d63}button.bad{background:#ffe5dd;border-color:#ba4c29}
+#next{background:#174cc7;color:white;text-align:center}#reset{color:#174cc7;background:none;border:none;text-align:center}
+</style>
+<main><header><span id="round"></span><span id="points"></span></header>
+<progress max="5" value="0"></progress><h1></h1><section></section>
+<p role="status"></p><button id="next" hidden>التالي</button><button id="reset">ابدأ من جديد</button></main>
+<script>
+(()=>{
+const questions=__DATA__, el=s=>document.querySelector(s), box=el('section'),next=el('#next');
+let i,score,locked;
+function count(){el('#points').textContent='النقاط '+score+' / 5';el('progress').value=i+(locked?1:0)}
+function draw(){
+ locked=false;count();next.hidden=true;box.textContent='';el('p').textContent='';
+ el('#round').textContent='التحدي '+(i+1)+' من 5';
+ const x=questions[i];el('h1').textContent=x.q;
+ const order=[0,1,2];
+ for(let k=2;k>0;k--){const j=Math.floor(Math.random()*(k+1));[order[k],order[j]]=[order[j],order[k]]}
+ order.forEach(k=>{
+  const b=document.createElement('button');b.textContent=x.choices[k];box.appendChild(b);
+  b.onclick=()=>{
+   if(locked)return;locked=true;const ok=k===x.correct;if(ok)score++;
+   Array.from(box.children).forEach((a,j)=>{a.disabled=true;if(order[j]===x.correct)a.className='good';else if(a===b)a.className='bad'});
+   el('p').textContent=(ok?'أحسنت! ':'الصحيح هو '+x.choices[x.correct]+'. ')+x.why;
+   count();next.textContent=i===4?'عرض النتيجة':'التحدي التالي';next.hidden=false;
+  }
+ });
+}
+next.onclick=()=>{if(!locked)return;if(i<4){i++;draw();return}
+ next.hidden=true;box.textContent='';el('p').textContent='';el('#round').textContent='اكتمل التحدي';el('h1').textContent='أجبت عن '+score+' من 5 بشكل صحيح'};
+function start(){score=i=0;draw()}el('#reset').onclick=start;start();
+})();
+</script>

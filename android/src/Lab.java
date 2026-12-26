@@ -26,6 +26,19 @@ public class Lab extends Activity {
     Accounts api=new Accounts();
     TextView badge,status,clock;
     EditText prompt;
+    Spinner stage;
+    CheckBox game;
+    int pendingRating=-1;
+    int pickModel(){
+        int[] scores=new int[Lesson.FREE.length];
+        for(int i=0;i<scores.length;i++)scores[i]=prefs.getInt("rank."+Lesson.FREE[i],0);
+        return Lesson.choose(scores,prefs.getInt("avoid",-1));
+    }
+    void rank(int pick,int delta){
+        String key="rank."+Lesson.FREE[pick];
+        int value=Math.max(-4,Math.min(4,prefs.getInt(key,0)+delta));
+        prefs.edit().putInt(key,value).putInt("avoid",delta<0?pick:-1).apply();
+    }
     Button generate,accounts;
     LinearLayout root;
     String provider,document,title,exported,design;
@@ -74,6 +87,11 @@ public class Lab extends Activity {
         prompt.setPadding(dp(14),dp(12),dp(14),dp(12));prompt.setTextSize(16);prompt.setTextColor(INK);
         prompt.setHint("مثلاً، محاكاة لدورة الماء مع التحكم بحرارة الشمس ومراقبة تكوّن السحب.");
         prompt.setText(prefs.getString("draft",""));add(root,prompt);
+        stage=new Spinner(this);
+        stage.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
+            new String[]{"المرحلة حسب الوصف","ابتدائي","إعدادي","ثانوي","جامعي"}));
+        stage.setSelection(prefs.getInt("grade",0));stage.setMinimumHeight(dp(48));add(root,stage);
+        game=new CheckBox(this);game.setText("لعبة من ٥ أسئلة مع تصحيح وتفسير");game.setTextColor(INK);add(root,game);
         generate=button(root,"إنشاء التجربة",BLUE,this::create);
         status=label("يمكنك تشغيل مثال جاهز دون حساب أو إنترنت.",15,INK);
         clock=label("",13,0xff536881);
@@ -288,17 +306,31 @@ public class Lab extends Activity {
         String id=provider,idea=prompt.getText().toString().trim();
         if(!prefs.contains(id)){choose();return;}
         if(idea.length()<12||idea.length()>3500){notice("اكتب وصفاً بين 12 و3500 حرف.");return;}
-        prefs.edit().putLong("next",System.currentTimeMillis()+60000).commit();
-        job("جارٍ إنشاء التجربة عبر "+id+"…",()->{
+        boolean quiz=game.isChecked();
+        int grade=stage.getSelectedItemPosition();
+        int pick=pickModel();
+        boolean router=id.equals(ROUTER);
+        String modelName=router?Lesson.FREE[pick]:id;
+        String instructions=(quiz?Lesson.GAME:design)+Lesson.brief(idea,grade,quiz);
+        prefs.edit().putInt("grade",grade).putLong("next",System.currentTimeMillis()+60000).commit();
+        job("جارٍ إنشاء التجربة عبر "+modelName+"…",()->{
             try {
             JSONObject t=token(id);
             if(id.equals(CHAT)&&t.getLong("expiry")<System.currentTimeMillis()+90000){
                 t=api.refresh(t);saveToken(id,t);
             }
-            String doc=wrap(api.generate(t,design,idea));
-            ui(()->{document=doc;title=idea.substring(0,Math.min(50,idea.length()));notice("تم التوليد عبر "+id+". راجع التجربة قبل التدريس.");preview();});
+            String raw=api.generate(t,instructions,idea,pick);
+            String fragment=quiz?Lesson.game(raw,asset("game.txt")):raw;
+            Lesson.validate(fragment);
+            String doc=wrap(fragment);
+            if(router)rank(pick,1);
+            ui(()->{pendingRating=router?pick:-1;document=doc;title=idea.substring(0,Math.min(50,idea.length()));notice("تم التوليد عبر "+modelName+". راجع التجربة قبل التدريس.");preview();});
             }catch(Exception e){
-                if(!automatic()||linked().size()<2)throw e;
+                if(router)rank(pick,-2);
+                if(!automatic()||linked().size()<2){
+                    if(router)throw new Accounts.Notice((e instanceof Accounts.Notice?e.getMessage():"تعذّر إكمال التجربة.")+" في المحاولة التالية سيُستخدم "+Lesson.FREE[pickModel()]);
+                    throw e;
+                }
                 String next=Accounts.next(id,linked());
                 String reason=e instanceof Accounts.Notice?e.getMessage():"تعذّر إكمال التجربة.";
                 ui(()->{select(next);notice(id+" — "+reason+" المحاولة التالية عبر "+next+" عند ضغطك. لم يُرسل طلب آخر.");});
@@ -334,6 +366,18 @@ public class Lab extends Activity {
             startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("text/html").putExtra(Intent.EXTRA_TITLE,"experiment.html"),7);
         });
+        if(pendingRating>=0){
+            int index=pendingRating;pendingRating=-1;
+            Button rate=button(box,"تقييم التجربة  •  "+Lesson.FREE[index],Color.WHITE,()->{
+                new AlertDialog.Builder(this).setTitle("هل نفّذت التجربة المطلوب؟")
+                .setItems(new String[]{"نعم، فضّل هذا النموذج","لا، جرّب نموذجاً آخر في الطلب التالي"},(d,i)->{
+                    if(box.getTag()!=null)return;
+                    box.setTag(Boolean.TRUE);rank(index,i==0?2:-4);toast("حُفظ التقييم على جهازك");
+                    box.getChildAt(1).setVisibility(View.GONE);
+                }).show();
+            });
+            rate.setTextSize(13);
+        }
         WebView w=new WebView(this);
         WebSettings s=w.getSettings();s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setBlockNetworkLoads(true);
         s.setJavaScriptEnabled(true);s.setDomStorageEnabled(false);s.setSupportMultipleWindows(false);
