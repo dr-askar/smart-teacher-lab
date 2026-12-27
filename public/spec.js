@@ -4,7 +4,7 @@ export function parseSpec(raw){
   const invalid = Error("بيانات التجربة ناقصة أو خارج حدود المحاكاة. أعد المحاولة أو اختر HTML الحر.");
   let s;
   try {s=JSON.parse(raw.trim().replace(/^`{3}(?:json)?\s*/i,"").replace(/\s*\x60{3}$/,""))} catch {throw invalid}
-  if(s?.unsupported) throw Error("هذه الفكرة خارج المشاهد الستة. اختر HTML الحر.");
+  if(s?.unsupported||s?.scene==="unsupported") throw Error("هذه الفكرة خارج المشاهد الستة. اختر HTML الحر.");
   if(typeof s?.scene!=="string" || !Object.hasOwn(limits,s.scene) || Object.keys(s).length!==5) throw invalid;
   const [lo,hi,min,max]=limits[s.scene];
   if(!Number.isFinite(s.a)||!Number.isFinite(s.b)||s.a<lo||s.a>hi||s.b<min||s.b>max)throw invalid;

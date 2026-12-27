@@ -101,12 +101,22 @@ export async function generate(provider, idea, rules=null) {
       generationConfig: { maxOutputTokens: rules ? 4096 : 8000, temperature: 0.4 } };
   } else {
     url = (id === "groq" ? GROQ : OR) + "/chat/completions";
-    body = { model, messages, max_tokens: rules ? 1024 : 8000, temperature: 0.4 };
+    body = { model, messages, max_tokens: rules ? 4096 : 8000, temperature: 0.4 };
     if (id === "groq") { delete body.max_tokens; body.max_completion_tokens = rules ? 4096 : 6000; if(model.includes("gpt-oss")) body.reasoning_effort = "low"; }
     if (id === "openrouter") {
       if(!rules)body.reasoning = { effort: "low", exclude: true };
       body.stream = !rules;
-      if(rules)body.response_format={type:"json_object"};
+      if(rules){
+        delete body.model;
+        body.models=["liquid/lfm-3-1.7b:free","particle-ai/particle-1:free","openrouter/free"];
+        body.reasoning={enabled:false};
+        body.response_format={type:"json_schema",json_schema:{name:"scene",strict:true,schema:{
+          type:"object",additionalProperties:false,required:["scene","title","goal","a","b"],
+          properties:{scene:{type:"string",enum:["lens","ohm","projectile","snell","wave","pendulum","unsupported"]},
+            title:{type:"string"},goal:{type:"string"},a:{type:"number"},b:{type:"number"}}
+        }}};
+        messages[0].content=rules.replace('{"unsupported":true}', 'use scene unsupported with a=b=0 and short title and goal');
+      }
       headers["X-Title"] = "Smart Teacher Lab";
       body.provider = { max_price: { prompt: 0, completion: 0 }, allow_fallbacks: true };
       if (model !== "openrouter/free") {
