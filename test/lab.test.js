@@ -221,3 +221,11 @@ test("Android Gemini uses only the explicitly configured Worker secret", async t
     assert.equal(f.calls.length, mobile?2:0);
   }
 });
+
+test("streamed UTF8 and split OpenRouter chunks", async () => {
+  const {collectStream}=await import("../src/providers.js");
+  const wire=new TextEncoder().encode(': keepalive\r\ndata: {"choices":[{"delta":{"content":"اختبار"}}]}\r\ndata: {"choices":[{"finish_reason":"stop"}]}\n');
+  const data=await collectStream(new Response(new ReadableStream({start(c){for(const v of wire)c.enqueue(Uint8Array.of(v));c.close();}})));
+  assert.equal(data.choices[0].message.content,"اختبار");
+  await assert.rejects(collectStream(new Response('data: {"choices":[]}\n')));
+});

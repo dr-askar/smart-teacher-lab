@@ -58,7 +58,7 @@ function controls() {
 
 async function request(path, body) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), path === "generate" ? 74000 : 18000);
+  const timer = setTimeout(() => controller.abort(), path === "generate" ? 113000 : 18000);
   try {
     const response = await fetch("/api/" + path, {
       method: body ? "POST" : "GET", signal: controller.signal, credentials: "same-origin", cache: "no-store",

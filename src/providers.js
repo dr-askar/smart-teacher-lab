@@ -61,7 +61,9 @@ function auth({ id, key }) {
 
 async function checked(response, personal) {
   let data;
-  try { data = await response.json(); } catch {}
+  try { data = await response.json(); } catch (e) {
+    if (["TimeoutError","AbortError"].includes(e.name)) throw e;
+  }
   const code = response.ok ? Number(data?.error?.code) : response.status;
   if (code === 401 || code === 403) throw new ProviderError(personal ?
     "انتهى التفويض أو رُفض. افصل الحساب ثم اربطه مجدداً." : "رفض المزود الاتصال بالمختبر. يمكنك ربط حسابك الخاص.");
@@ -85,7 +87,7 @@ export async function testConnection(provider) {
 }
 
 export async function generate(provider, idea) {
-  const deadline = AbortSignal.timeout(60000);
+  const deadline = AbortSignal.timeout(104000);
   const { id } = provider;
   const model = id === "openrouter" ? await freeModel() : provider.model;
   const prompt = lessonRequest(idea);
@@ -102,7 +104,9 @@ export async function generate(provider, idea) {
     body = { model, messages, max_tokens: 5200, temperature: 0.4 };
     if (id === "openrouter") {
       body.reasoning = { effort: "low", exclude: true };
-      body.max_tokens = 4300;
+      body.stream = true;
+      body.max_tokens = 4000;
+      messages[0].content = "Build one concise, working Arabic RTL teaching simulation. Output only an HTML body fragment: inline style, visual scene, labeled touch controls, live calculation with units and reset, then one complete inline script. Use SVG or Canvas. Keep code under 4500 characters. No external resources, networking, links, forms, meta tags, or libraries. Prioritize correct functionality.";
       headers["X-Title"] = "Smart Teacher Lab";
       body.provider = { max_price: { prompt: 0, completion: 0 }, allow_fallbacks: true };
       if (model !== "openrouter/free") {
@@ -114,7 +118,8 @@ export async function generate(provider, idea) {
   }
   // One generation only. Never use another account or provider on failure.
   const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(body), redirect: "manual", signal: deadline });
-  const data = await checked(r, provider.personal);
+  const data = r.ok && r.headers.get("content-type")?.includes("text/event-stream")
+    ? await collectStream(r) : await checked(r, provider.personal);
   const choice = data.choices?.[0];
   const message = choice?.message?.content;
   const content = id === "gemini"
@@ -124,4 +129,32 @@ export async function generate(provider, idea) {
     throw new ProviderError("توقف النموذج قبل إكمال الكود. اختصر فكرة الدرس ثم حاول مجدداً.");
   if (typeof content !== "string" || !content.trim()) throw new ProviderError("أعاد النموذج رداً فارغاً. لم تُنشأ تجربة.");
   return { content, model: data.model || model, provider: id };
+}
+
+export async function collectStream(response) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = "", text = "", model, finish, bytes = 0;
+  try {
+    while (true) {
+      const {value = "", done} = await reader.read();
+      bytes += value.length;
+      if (bytes > 4000000) throw new ProviderError("تجاوز الرد الحجم المتاح.");
+      const lines = (pending + value + (done ? "\n" : "")).split("\n");
+      pending = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        const s = line.slice(5).trim();
+        if (!s || s === "[DONE]") continue;
+        const part = JSON.parse(s);
+        if (part.error) throw new ProviderError("توقف البث من OpenRouter قبل اكتمال التجربة.");
+        const choice = part.choices?.[0];
+        model ||= part.model;
+        if (typeof choice?.delta?.content === "string") text += choice.delta.content;
+        if (choice?.finish_reason) finish = choice.finish_reason;
+      }
+      if (done || finish) break;
+    }
+  } finally { reader.cancel().catch(() => {}); }
+  if (!finish || finish === "error") throw new ProviderError("انقطع البث قبل اكتمال التجربة.");
+  return {model, choices:[{finish_reason:finish, message:{content:text}}]};
 }
