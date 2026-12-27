@@ -1,0 +1,73 @@
+<style>
+*{box-sizing:border-box}body{margin:0;padding:12px;background:#f3f7fc;color:#12294b;font:16px/1.6 system-ui}
+main{max-width:680px;margin:auto}h1{font-size:21px;margin:0}small{color:#086652}
+section{margin:12px auto;padding:15px;background:white;border-radius:20px;box-shadow:0 3px 16px #1630640c}
+label,header,footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+input{width:100%;height:42px;direction:ltr;accent-color:#1755c9}b,output{color:#174cac;font-weight:bold}
+svg{width:100%;display:block;max-height:34vh;direction:ltr}button,select{font:inherit;padding:10px;border-radius:12px;border:1px solid #d5dfec;background:white;color:#13294b;max-width:100%}button:first-child{background:#154abe;color:white}
+p{margin:8px 0}#note{color:#086652}#formula{font-size:18px}
+</style>
+<main><header><small>مختبر محلي • بلا إنترنت</small><select aria-label="موضوع التجربة"></select></header>
+<p id="source"></p><h1></h1>
+<section><header><b dir="ltr" id="formula"></b><output id="result"></output></header>
+<svg viewBox="0 0 320 178" role="img" aria-label="الرسم البياني للتجربة">
+<defs><pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse"><path d="M22 0H0V22" stroke="#d7e3f7" fill="none"/></pattern></defs>
+<rect x="44" y="18" width="264" height="132" fill="url(#grid)"/>
+<path d="M44 18V150H308" fill="none" stroke="#7291b5"/>
+<path id="line" stroke="#1755ce" stroke-width="3" fill="none"/>
+<path id="guide" stroke="#0a806b" stroke-dasharray="4 3" fill="none"/>
+<circle id="point" r="6" fill="#0a806b" stroke="white" stroke-width="2"/>
+<g fill="#34537a" font-size="12"><text id="peak" x="42" y="14"/><text id="end" x="310" y="169" text-anchor="end"/><text x="34" y="164">0</text></g></svg>
+<div id="knobs"></div></section>
+<p id="challenge"></p><footer><button id="check">تحقّق</button><button id="reset">إعادة الضبط</button></footer>
+<p role="status" id="note"></p></main>
+<script>
+(()=>{
+const query=__IDEA__, $=s=>document.querySelector(s), sel=$('select');
+const labs=[
+[/أوم|اوم|مقاوم|تيار|فولت|ohm/i,'قانون أوم','الجهد','V','فولت|volt|v','المقاومة','Ω','أوم|اوم|ohm|Ω',12,6,'I = V / R','A',(a,b)=>a/b,'التيار يتناسب عكسياً مع المقاومة عند ثبات الجهد.'],
+[/سرعة|مسافة|حركة منتظمة/,'الحركة المنتظمة','السرعة','m/s','متر في الثانية|متر بالثانية|م\/ث|m\/s','الزمن','s','ثانية|ثوان|s',5,4,'d = v × t','m',(a,b)=>a*b,'نفترض سرعة ثابتة، فتتضاعف المسافة بمضاعفة الزمن.'],
+[/طاقة حرك|الطاقة الحرك/,'الطاقة الحركية','السرعة','m/s','متر في الثانية|م\/ث|m\/s','الكتلة','kg','كغ|كيلوغرام|kg',4,2,'E = ½ m v²','J',(a,b)=>a*a*b/2,'الطاقة تتناسب مع مربع السرعة، لذا مضاعفة السرعة ترفع الطاقة أربعة أضعاف.'],
+[/كثافة|حجم|كثافه/,'الكثافة','الكتلة','g','غرام|جرام|g','الحجم','cm³','سم مكعب|سم³|cm³',40,8,'ρ = m / V','g/cm³',(a,b)=>a/b,'عند ثبات الكتلة، مضاعفة الحجم تخفض الكثافة إلى النصف.'],
+[/مستطيل|مساحة/,'مساحة المستطيل','الطول','cm','سم|cm','العرض','cm','سم|cm',8,3,'A = l × w','cm²',(a,b)=>a*b,'مساحة المستطيل تساوي عدد المربعات التي تغطيه.'],
+[/نيوتن|تسارع|قوة/,'قانون نيوتن الثاني','التسارع','m/s²','م\/ث²|m\/s²','الكتلة','kg','كغ|كيلوغرام|kg',3,5,'F = m × a','N',(a,b)=>a*b,'عند ثبات التسارع تتناسب القوة المحصلة مع الكتلة.']
+];
+const txt=query.replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/٫/g,'.');
+labs.forEach(x=>sel.add(new Option(x[1],x[1])));
+const found=[2,5,3,4,0,1].find(i=>labs[i][0].test(txt))??-1;
+sel.selectedIndex=found<0?0:found;
+let x,vars,target;
+const fmt=v=>Number(v.toPrecision(5)).toString();
+function init(){
+ x=labs[sel.selectedIndex];
+ $('#source').textContent=found===sel.selectedIndex?'استُخدم نموذج محلي للموضوع. راجع القيم والوحدات.':'اختر موضوعاً من القائمة. القيم المعروضة أمثلة محلية.';
+ $('h1').textContent=x[1];$('#formula').textContent=x[10];$('#knobs').textContent='';
+ vars=[0,1].map(i=>{
+  const label=document.createElement('label'),out=document.createElement('output'),s=document.createElement('input');
+  const unit=x[4+3*i],re=new RegExp('([0-9]+(?:[.][0-9]+)?)\\s*(?:'+unit+')(?![a-z])','gi');
+  const matches=Array.from(txt.matchAll(re)),val=Number(matches[x[4]===x[7]?i:0]?.[1]);
+  const v=found===sel.selectedIndex&&val>=0.01&&val<=10000?val:x[8+i];
+  s.type='range';s.min=i?String(v/10):'0';s.max=String(3*v);s.step=String(v/100);s.value=String(v);
+  label.append(x[2+3*i],out,s);$('#knobs').append(label);s.oninput=draw;return {s,out,v,u:x[3+3*i]};
+ });
+ target=x[12](2*vars[0].v,vars[1].v);
+ $('#challenge').textContent='حرّك المؤشر الأول للوصول إلى '+fmt(target)+' '+x[11]+' مع إبقاء المؤشر الثاني عند '+fmt(vars[1].v)+' '+vars[1].u;
+ draw();
+}
+function draw(){
+ const [a,b]=vars.map(z=>{z.out.textContent=fmt(+z.s.value)+' '+z.u;return +z.s.value});
+ const max=+vars[0].s.max,top=x[12](max,b),value=x[12](a,b);
+ $('#result').textContent=fmt(value)+' '+x[11];$('#note').textContent='';
+ const y=t=>150-132*x[12](t,b)/top;
+ $('#line').setAttribute('d',Array.from({length:101},(_,i)=>(i?'L':'M')+(44+264*i/100)+' '+y(max*i/100)).join(' '));
+ const px=44+264*a/max,py=y(a);$('#point').setAttribute('cx',px);$('#point').setAttribute('cy',py);
+ $('#guide').setAttribute('d','M44 '+py+'H'+px+'V150');
+ $('#peak').textContent=fmt(top)+' '+x[11];$('#end').textContent=fmt(max)+' '+x[3];
+}
+$('#check').onclick=()=>{
+ const [a,b]=vars.map(z=>+z.s.value);
+ $('#note').textContent=Math.abs(b-vars[1].v)>1e-6?'أعد المؤشر الثاني إلى قيمته الأصلية أولاً.':Math.abs(x[12](a,b)-target)<target*0.0001?'أحسنت! '+x[13]:a<2*vars[0].v?'زد قيمة المؤشر الأول.':'خفّض قيمة المؤشر الأول.';
+};
+sel.onchange=init;$('#reset').onclick=init;init();
+})();
+</script>

@@ -28,6 +28,17 @@ function preview(item, move = true) {
   });
   if (move && matchMedia("(max-width:850px)").matches) $("preview").scrollIntoView({ block: "start" });
 }
+$("localLab").onclick = async () => {
+  if (busy) return;
+  const prompt = $("prompt").value.trim();
+  try {
+    const response = await fetch("./local.txt");
+    if (!response.ok) throw Error();
+    const source = (await response.text()).replace("__IDEA__", () => JSON.stringify(prompt).replaceAll("<", "\\u003c"));
+    preview({title:"مختبر محلي", prompt, html:buildExperiment(source)});
+    status("تجربة محلية من ستة نماذج. لم يُرسل الوصف إلى أي مزوّد.", "success");
+  } catch { status("تعذر تحميل المختبر المحلي. حدّث الصفحة.", "error"); }
+};
 function preset(name, move = true) {
   const t = templates[name];
   if (move) {
