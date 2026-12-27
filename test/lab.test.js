@@ -10,12 +10,12 @@ const idea = "محاكاة قانون أوم وقياس التيار الكهر�
 const sample = '<button onclick="this.textContent=2">1</button><script>void 0</script>';
 const mockKey = "EXAMPLE-PERSONAL-CREDENTIAL";
 const labKey = "EXAMPLE-SHARED-CREDENTIAL";
-function fixture(t, { shared = true, error = false, missingOwner = false } = {}) {
+function fixture(t, { mobile = false, shared = true, error = false, missingOwner = false } = {}) {
   const calls = [];
   const mf = new Miniflare(convertV4MiniflareOptions({
     modules: ["src/worker.js", "src/providers.js", "src/session.js", "public/experiment.js"].map(path => ({ type: "ESModule", path })),
     cf: false, compatibilityDate: "2026-09-01",
-    bindings: shared ? { OPENROUTER_API_KEY: labKey } : {},
+    bindings: mobile ? { LAB_GEMINI_KEY: labKey } : shared ? { OPENROUTER_API_KEY: labKey } : {},
     durableObjects: { TEACHERS: { className: "TeacherSession", useSQLite: true } },
     ratelimits: { SESSION_LIMIT: { namespace_id: "1002", simple: { limit: 120, period: 60 } } },
     outboundService: async req => {
@@ -23,6 +23,12 @@ function fixture(t, { shared = true, error = false, missingOwner = false } = {})
       const body = req.method === "POST" ? await req.json() : null;
       const auth = req.headers.get("authorization");
       calls.push({ pathname, body, auth });
+      if (pathname === "/v1beta/interactions") {
+        assert.equal(req.headers.get("x-goog-api-key"), labKey);
+        assert.equal(body.store, false);
+        assert.equal(body.model, "gemini-3.8-flash");
+        return Response.json({status: "completed", steps: [{type: "model_output", content: [{type: "text", text: error ? labKey : sample}]}]});
+      }
       if (pathname === "/api/v1/auth/keys") {
         if (body.code === "bad") return Response.json({ error: mockKey }, { status: 400 });
         return Response.json({ key: mockKey, user_id: missingOwner ? null : "user-" + body.code });
@@ -219,4 +225,17 @@ test("live clock accepts the next generation only after 60s", { skip: !process.e
   await new Promise(resolve => setTimeout(resolve, denied.data.waitMs + 120));
   assert.equal((await post()).status, 200);
   assert.equal(calls.filter(c => c.pathname.endsWith("/completions")).length, 2);
+});
+
+test("Android Gemini uses only the explicitly configured Worker secret", async t => {
+  for (const [mobile,error,status] of [[false,false,503],[true,true,502],[true,false,200]]) {
+    const f=fixture(t,{mobile,error}), b=f.browser();
+    assert.equal((await b.send("health")).data.mobileGemini,mobile);
+    const payload={input: idea,instructions:"lesson"};
+    const r=await b.send("mobile",payload);
+    assert.equal(r.status,status);
+    if(status===200)assert.equal(r.data.text,sample);
+    if(mobile)assert.equal((await b.send("mobile",payload)).status,429);
+    assert.equal(f.calls.length, mobile?1:0);
+  }
 });
