@@ -5,7 +5,7 @@ import {
 import { generate, keySlots, PREFERRED, ProviderError, sharedProvider, testConnection } from "./providers.js";
 export { TeacherSession } from "./session.js";
 
-const VERSION = "lab-routing-v12";
+const VERSION = "lab-routing-v13";
 const json = (body, status = 200, headers = {}) => Response.json(body, { status, headers: {
   "cache-control": "private, no-store", "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff", ...headers
