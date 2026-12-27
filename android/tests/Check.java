@@ -27,6 +27,10 @@ class Check extends Accounts {
         return "{\"choices\":[{\"message\":{\"content\":\"<button>test</button>\"}}]}";
     }
     void test()throws Exception{
+        String chunk="data: "+new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("delta",new JSONObject().put("content","نص")).put("finish_reason","stop")));
+        require(routerStream(new BufferedReader(new StringReader(":wait\n"+chunk+"\n"))).contains("نص"));
+        try{routerStream(new BufferedReader(new StringReader("data: [DONE]\n")));throw new AssertionError();}
+        catch(Notice expected){require(expected.getMessage().contains("البث"));}
         JSONObject part=new JSONObject().put("type","output_text").put("text","37");
         JSONObject message=new JSONObject().put("type","message").put("content",new JSONArray().put(part));
         JSONObject response=new JSONObject().put("output",new JSONArray().put(message));

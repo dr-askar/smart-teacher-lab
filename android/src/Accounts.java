@@ -32,7 +32,7 @@ class Accounts {
     }
     String call(String url,String bearer,String body,boolean stream)throws Exception{
         HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
-        c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(60000);
+        c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(110000);
         c.setUseCaches(false);
         try{
             if(url.startsWith(GBASE))c.setRequestProperty("x-goog-api-key",bearer);
@@ -56,9 +56,34 @@ class Accounts {
             if(status==429)throw new Notice("الخدمة مشغولة أو نفدت حصتك. انتظر تجدد الحصة.");
             if(status==403||status==401)throw new Notice("التفويض غير متاح لهذا الحساب. تحقق من الصلاحيات ثم أعد الربط.");
             if(status<200||status>=300)throw new Notice("لم تقبل الخدمة الطلب ("+status+").");
+            if(url.equals(OR+"/chat/completions")&&String.valueOf(c.getContentType()).contains("text/event-stream"))
+                return routerStream(new BufferedReader(new InputStreamReader(c.getInputStream(),UTF_8)));
             if(stream)return parseStream(new BufferedReader(new InputStreamReader(c.getInputStream(),UTF_8)));
             return read(c.getInputStream());
         } finally {c.disconnect();}
+    }
+    static String routerStream(BufferedReader r)throws Exception{
+        String line,model="",finish="";
+        StringBuilder text=new StringBuilder();
+        while((line=r.readLine())!=null){
+            if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+            if(!line.startsWith("data:"))continue;
+            String value=line.substring(5).trim();
+            if(value.isEmpty())continue;
+            if(value.equals("[DONE]"))break;
+            JSONObject evt=new JSONObject(value);
+            if(evt.has("error"))throw new Notice("انقطع التوليد لدى OpenRouter.");
+            if(model.isEmpty())model=evt.optString("model","");
+            JSONArray arr=evt.optJSONArray("choices");
+            if(arr==null||arr.length()==0)continue;
+            JSONObject ch=arr.getJSONObject(0),part=ch.optJSONObject("delta");
+            if(part!=null&&!part.isNull("content"))text.append(part.optString("content",""));
+            if(text.length()>120000)throw new Notice("التجربة كبيرة جداً.");
+            if(!ch.isNull("finish_reason")){finish=ch.getString("finish_reason");break;}
+        }
+        if(!"stop".equals(finish)&&!"length".equals(finish))throw new Notice("انقطع البث قبل اكتمال التجربة.");
+        JSONObject ch=new JSONObject().put("message",new JSONObject().put("content",text.toString())).put("finish_reason",finish);
+        return new JSONObject().put("model",model).put("choices",new JSONArray().put(ch)).toString();
     }
     static String parts(JSONArray parts)throws JSONException{
         StringBuilder text=new StringBuilder();
@@ -292,7 +317,7 @@ class Accounts {
             JSONArray messages=new JSONArray().put(new JSONObject().put("role","system").put("content",instructions)).put(user);
             JSONArray candidates=new JSONArray().put(Lesson.FREE[pick]).put(Lesson.FREE[(pick+1)%Lesson.FREE.length]).put("openrouter/free");
             JSONObject route=new JSONObject().put("allow_fallbacks",true).put("max_price",new JSONObject().put("prompt",0).put("completion",0));
-            JSONObject req=new JSONObject().put("models",candidates).put("reasoning",new JSONObject().put("effort","low").put("exclude",true)).put("provider",route).put("messages",messages).put("max_tokens",8000);
+            JSONObject req=new JSONObject().put("models",candidates).put("stream",true).put("reasoning",new JSONObject().put("effort","low").put("exclude",true)).put("provider",route).put("messages",messages).put("max_tokens",8000);
             JSONObject response=new JSONObject(call(OR+"/chat/completions",token.getString("key"),req.toString(),false));
             if(response.has("error"))throw new Notice("تعذّر توفير نموذج مجاني. تحقق من حصة OpenRouter.");
             JSONObject choice=response.getJSONArray("choices").getJSONObject(0);

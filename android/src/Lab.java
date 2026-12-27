@@ -99,6 +99,14 @@ public class Lab extends Activity {
         stage.setSelection(prefs.getInt("grade",0));stage.setMinimumHeight(dp(48));add(root,stage);
         game=new CheckBox(this);game.setText("لعبة من ٥ أسئلة مع تصحيح وتفسير");game.setTextColor(INK);add(root,game);
         generate=button(root,"إنشاء التجربة",BLUE,this::create);
+        button(root,"مختبر محلي • ٦ تجارب دون حساب",Color.WHITE,()->{
+            try{
+                String idea=JSONObject.quote(prompt.getText().toString().trim()).replace("<","\\u003c");
+                document=Studio.page(asset("local.txt").replace("__IDEA__",idea));
+                history.clear();pendingRating=-1;title="مختبر محلي";notice("تجربة محلية دون اتصال. لم تُرسل بيانات.");preview();
+            }catch(Exception e){toast("تعذر فتح التجارب المحلية.");}
+        });
+        button(root,"إنشاء عبر حصة الموقع بلا حساب",GREEN,this::guest);
         status=label("يمكنك تشغيل مثال جاهز دون حساب أو إنترنت.",15,INK);
         clock=label("",13,0xff536881);
         LinearLayout r=row();button(r,"تجاربي",GREEN,this::library);button(r,"عرض آخر تجربة",Color.WHITE,()->{
@@ -164,7 +172,7 @@ public class Lab extends Activity {
     final Runnable tick=new Runnable(){public void run(){
         if(dead)return;
         long sec=(SystemClock.elapsedRealtime()-started)/1000;
-        if(generating&&sec>=90)stopGeneration();
+        if(generating&&sec>=140)stopGeneration();
         boolean linked=SHARED.equals(provider)||prefs.contains(provider);
         badge.setText(SHARED.equals(provider)?"حصة المختبر • عبر Cloudflare":linked?(automatic()?"تلقائي  •  ":"حسابي  •  ")+provider:"تجارب جاهزة  •  اختر حسابك للتوليد");
         generate.setText(generating?"إيقاف الانتظار • "+sec+" ث":working?"جارٍ تنفيذ الطلب…":linked?"إنشاء عبر "+provider:"ربط حساب للتوليد");
@@ -344,15 +352,31 @@ public class Lab extends Activity {
             }
         });
     }
+    void guest(){
+        if(working)return;
+        String idea=prompt.getText().toString().trim();
+        if(idea.length()<4||idea.length()>3450){notice("اكتب فكرة بين ٤ و٣٤٥٠ حرفاً.");return;}
+        if(game.isChecked()){notice("حصة الموقع للتجارب المفتوحة. ألغِ خيار الأسئلة الخمسة أو استخدم حسابك.");return;}
+        String lesson=stage.getSelectedItem().toString()+" — تجربة تعليمية: "+idea;
+        new AlertDialog.Builder(this).setTitle("إنشاء عبر الموقع")
+          .setMessage("سيُرسل الوصف إلى خادم المختبر ومزوّد الضيوف. لا تُدخل بيانات شخصية. لن يُستخدم مفتاحك.")
+          .setNegativeButton("إلغاء",null).setPositiveButton("إنشاء",(d,i)->job("جارٍ التوليد عبر حصة الموقع…",()->{
+            String doc=Studio.page(shared(null,lesson));
+            ui(()->{history.clear();pendingRating=-1;document=doc;title=idea.substring(0,Math.min(50,idea.length()));
+                notice("وصلت التجربة من حصة الموقع. راجعها قبل العرض.");preview();});
+          },true)).show();
+    }
     String shared(String instructions,String input)throws Exception{
+        boolean guest=instructions==null;
         String session=prefs.getString("mobileSession","");
         if(session.isEmpty()){
             java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(SITE+"api/health").openConnection();
             c.setInstanceFollowRedirects(false);c.setConnectTimeout(12000);c.setReadTimeout(12000);c.setUseCaches(false);
             try{
                 if(c.getResponseCode()!=200)throw new Accounts.Notice("تعذر بدء جلسة المختبر.");
-                if(!new JSONObject(Accounts.read(c.getInputStream())).optBoolean("mobileGemini"))
-                    throw new Accounts.Notice("المشترك غير مفعّل. اختر Gemini بمفتاحك أو OpenRouter من حساباتي.");
+                JSONObject state=new JSONObject(Accounts.read(c.getInputStream()));
+                if(!guest&&!state.optBoolean("mobileGemini"))
+                    throw new Accounts.Notice("Gemini المشترك غير مفعّل. اضغط «إنشاء عبر حصة الموقع بلا حساب» أو اربط مفتاحك.");
                 String cookie=c.getHeaderField("Set-Cookie");
                 if(cookie==null)throw new Accounts.Notice("لم تصل جلسة المختبر.");
                 session=cookie.split(";",2)[0];
@@ -360,20 +384,26 @@ public class Lab extends Activity {
                 prefs.edit().putString("mobileSession",session).apply();
             }finally{c.disconnect();}
         }
-        java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(SITE+"api/mobile").openConnection();
-        c.setInstanceFollowRedirects(false);c.setConnectTimeout(12000);c.setReadTimeout(60000);
+        java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(SITE+(guest?"api/generate":"api/mobile")).openConnection();
+        c.setInstanceFollowRedirects(false);c.setConnectTimeout(12000);c.setReadTimeout(117000);
         c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Cookie",session);
         c.setRequestProperty("Origin",SITE.substring(0,SITE.length()-1));
         c.setRequestProperty("Content-Type","application/json");
         try{
-            byte[] data=new JSONObject().put("input",input).put("instructions",instructions).toString().getBytes(UTF_8);
+            JSONObject payload=guest?new JSONObject().put("mode","guest").put("prompt",input):new JSONObject().put("input",input).put("instructions",instructions);
+            byte[] data=payload.toString().getBytes(UTF_8);
             c.setFixedLengthStreamingMode(data.length);
             try(OutputStream out=c.getOutputStream()){out.write(data);}
             int code=c.getResponseCode();
             if(code==428)prefs.edit().remove("mobileSession").apply();
             if(code==503)prefs.edit().remove("mobileSession").apply();
+            if(code!=200&&c.getErrorStream()!=null){
+                String message="";
+                try{message=new JSONObject(Accounts.read(c.getErrorStream())).optString("error","");}catch(Exception ignored){}
+                if(!message.isEmpty()&&message.length()<350)throw new Accounts.Notice(message);
+            }
             if(code!=200)throw new Accounts.Notice(code==429?"طلب آخر قيد التنفيذ أو نفدت حصة Gemini.":code==503?"Gemini المشترك غير متاح (503). اختر حساباً شخصياً من حساباتي.":"تعذّر استخدام المشترك ("+code+"). اختر حساباً شخصياً.");
-            return new JSONObject(Accounts.read(c.getInputStream())).getString("text");
+            return new JSONObject(Accounts.read(c.getInputStream())).getString(guest?"html":"text");
         }finally{c.disconnect();}
     }
     void create(){if(generating){if(SystemClock.elapsedRealtime()-started>900)stopGeneration();return;}request(null,null,null);}
