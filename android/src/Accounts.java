@@ -30,10 +30,13 @@ class Accounts {
             return out.toString("UTF-8");
         }
     }
+    volatile HttpURLConnection live;
+    /** Thread.interrupt() does not unblock a socket read; disconnect() does. */
+    void abort(){HttpURLConnection c=live;if(c!=null)new Thread(c::disconnect).start();}
     String call(String url,String bearer,String body,boolean stream)throws Exception{
         HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
         c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(110000);
-        c.setUseCaches(false);
+        c.setUseCaches(false);live=c;
         try{
             if(url.startsWith(GBASE))c.setRequestProperty("x-goog-api-key",bearer);
             else if(bearer!=null)c.setRequestProperty("Authorization","Bearer "+bearer);
@@ -55,7 +58,9 @@ class Accounts {
             if(status==503)throw new Notice("خدمة التوليد غير متاحة مؤقتاً (503). أعد المحاولة أو اختر خدمة أخرى.");
             if(status==429)throw new Notice("الخدمة مشغولة أو نفدت حصتك. انتظر تجدد الحصة.");
             if(status==403||status==401)throw new Notice("التفويض غير متاح لهذا الحساب. تحقق من الصلاحيات ثم أعد الربط.");
-            if(status<200||status>=300)throw new Notice("لم تقبل الخدمة الطلب ("+status+").");
+            if(status<200||status>=300){
+                throw new Notice("لم تقبل الخدمة الطلب ("+status+"). راجع إعدادات الحساب والنموذج.");
+            }
             if(url.equals(OR+"/chat/completions")&&String.valueOf(c.getContentType()).contains("text/event-stream"))
                 return routerStream(new BufferedReader(new InputStreamReader(c.getInputStream(),UTF_8)));
             if(stream)return parseStream(new BufferedReader(new InputStreamReader(c.getInputStream(),UTF_8)));
@@ -297,8 +302,8 @@ class Accounts {
         JSONArray messages=new JSONArray().put(new JSONObject().put("role","system").put("content",instructions))
                 .put(new JSONObject().put("role","user").put("content",idea));
         JSONObject req=new JSONObject().put("model",model).put("messages",messages).put("stream",false)
-                .put(cf?"max_tokens":"max_completion_tokens",8000);
-        if(!cf&&GPT.equals(model))req.put("reasoning_effort","medium").put("include_reasoning",false);
+                .put(cf?"max_tokens":"max_completion_tokens",cf?8000:6000);
+        if(!cf&&GPT.equals(model))req.put("reasoning_effort","low").put("include_reasoning",false);
         JSONObject data=new JSONObject(call(endpoint,t.getString("secret"),req.toString(),false));
         if(data.optJSONObject("result")!=null)data=data.getJSONObject("result");
         if(data.has("response"))return data.getString("response");
@@ -318,6 +323,7 @@ class Accounts {
             JSONArray candidates=new JSONArray().put(Lesson.FREE[pick]).put(Lesson.FREE[(pick+1)%Lesson.FREE.length]).put("openrouter/free");
             JSONObject route=new JSONObject().put("allow_fallbacks",true).put("max_price",new JSONObject().put("prompt",0).put("completion",0));
             JSONObject req=new JSONObject().put("models",candidates).put("stream",true).put("reasoning",new JSONObject().put("effort","low").put("exclude",true)).put("provider",route).put("messages",messages).put("max_tokens",8000);
+            if(instructions.startsWith("Return ONLY JSON "))req.put("stream",false).put("reasoning",new JSONObject().put("effort","none").put("exclude",true)).put("max_tokens",4096).put("response_format",new JSONObject().put("type","json_object"));
             JSONObject response=new JSONObject(call(OR+"/chat/completions",token.getString("key"),req.toString(),false));
             if(response.has("error"))throw new Notice("تعذّر توفير نموذج مجاني. تحقق من حصة OpenRouter.");
             JSONObject choice=response.getJSONArray("choices").getJSONObject(0);

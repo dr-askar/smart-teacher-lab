@@ -18,14 +18,12 @@ export function keySlots(env) {
     env.OPENROUTER_API_KEY_4, env.OPENROUTER_API_KEY_5].filter(Boolean);
 }
 
+// Deterministic choice. Rotating by minute made failures unreproducible.
 export function sharedProvider(env) {
-  const keys = keySlots(env);
-  const minute = Math.floor(Date.now() / 60000);
-  const providers = [];
-  if (keys.length) providers.push({ id: "openrouter", key: keys[minute % keys.length] });
-  if (env.GROQ_API_KEY) providers.push({ id: "groq", key: env.GROQ_API_KEY, model: env.GROQ_MODEL || "llama-3.3-70b-versatile" });
-  if (env.GEMINI_API_KEY) providers.push({ id: "gemini", key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || "gemini-2.5-flash-lite" });
-  return providers.length ? providers[minute % providers.length] : null;
+  const [key] = keySlots(env);
+  if (env.GEMINI_API_KEY) return { id: "gemini", key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || "gemini-3.8-flash" };
+  if (env.GROQ_API_KEY) return { id: "groq", key: env.GROQ_API_KEY, model: env.GROQ_MODEL || "openai/gpt-oss-120b" };
+  return key ? { id: "openrouter", key } : null;
 }
 
 const OR = "https://openrouter.ai/api/v1";
@@ -53,7 +51,9 @@ async function freeModel() {
   return catalog.length ? (catalog.find(id => id.includes("gemma-4-31b")) || catalog[0]) : "openrouter/free";
 }
 
-export class ProviderError extends Error {}
+export class ProviderError extends Error {
+  constructor(message, status = 502) { super(message); this.status = status; }
+}
 
 function auth({ id, key }) {
   return id === "gemini" ? { "x-goog-api-key": key } : { Authorization: "Bearer " + key };
@@ -67,12 +67,12 @@ async function checked(response, personal) {
   const code = response.ok ? Number(data?.error?.code) : response.status;
   if (code === 401 || code === 403) throw new ProviderError(personal ?
     "انتهى التفويض أو رُفض. افصل الحساب ثم اربطه مجدداً." : "رفض المزود الاتصال بالمختبر. يمكنك ربط حسابك الخاص.");
-  if (code === 503) throw new ProviderError("المزوّد غير متاح مؤقتاً (503). أعد المحاولة أو غيّر الخدمة.");
+  if (code === 503) throw new ProviderError("المزوّد غير متاح مؤقتاً (503). أعد المحاولة أو غيّر الخدمة.", 503);
   if (code === 429) {
     const daily = /free-models-per-day|daily/i.test(JSON.stringify(data?.error || {}));
     throw new ProviderError(daily ?
       "انتهت الحصة اليومية المجانية. انتظر تجددها أو استخدم النسخ واللصق." :
-      "رفض المزوّد الطلب (429). قد تكون النماذج مشغولة أو الحصة مستنفدة.");
+      "رفض المزوّد الطلب (429). قد تكون النماذج مشغولة أو الحصة مستنفدة.", 429);
   }
   if (code === 402) throw new ProviderError("رفض المزود الطلب بسبب حدود الرصيد. يمكنك استخدام النسخ واللصق.");
   if (!response.ok || !data || data.error) throw new ProviderError("رد غير مكتمل من المزوّد (" + (code || response.status) + "). جرّب لاحقاً.");
@@ -86,27 +86,33 @@ export async function testConnection(provider) {
   return { ok: true, provider: provider.id, message: "تم التحقق من الاتصال مع " + provider.id + ". لم يُرسل طلب توليد، وقد تختلف إتاحة النماذج." };
 }
 
-export async function generate(provider, idea) {
+export async function generate(provider, idea, rules=null) {
   const deadline = AbortSignal.timeout(104000);
   const { id } = provider;
-  const model = id === "openrouter" ? await freeModel() : provider.model;
-  const prompt = lessonRequest(idea);
-  const messages = [{ role: "system", content: INSTRUCTIONS }, { role: "user", content: prompt }];
+  const model = id === "openrouter" ? (rules ? "openrouter/free" : await freeModel()) : provider.model;
+  const prompt = rules ? idea : lessonRequest(idea);
+  const messages = [{ role: "system", content: rules || INSTRUCTIONS }, { role: "user", content: prompt }];
   const headers = { ...auth(provider), "Content-Type": "application/json" };
   let url, body;
   if (id === "gemini") {
     url = GEMINI + "/models/" + encodeURIComponent(model) + ":generateContent";
-    body = { systemInstruction: { parts: [{ text: INSTRUCTIONS }] },
+    body = { systemInstruction: { parts: [{ text: rules || INSTRUCTIONS }] },
       contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: { maxOutputTokens: 5200, temperature: 0.4 } };
+      generationConfig: { maxOutputTokens: rules ? 4096 : 8000, temperature: 0.4 } };
   } else {
     url = (id === "groq" ? GROQ : OR) + "/chat/completions";
-    body = { model, messages, max_tokens: 5200, temperature: 0.4 };
+    body = { model, messages, max_tokens: rules ? 4096 : 8000, temperature: 0.4 };
+    if (id === "groq") { delete body.max_tokens; body.max_completion_tokens = rules ? 4096 : 6000; if(model.includes("gpt-oss")) body.reasoning_effort = "low"; }
     if (id === "openrouter") {
-      body.reasoning = { effort: "low", exclude: true };
-      body.stream = true;
-      body.max_tokens = 4000;
-      messages[0].content = "Build one concise, working Arabic RTL teaching simulation. Output only an HTML body fragment: inline style, visual scene, labeled touch controls, live calculation with units and reset, then one complete inline script. Use SVG or Canvas. Keep code under 4500 characters. No external resources, networking, links, forms, meta tags, or libraries. Prioritize correct functionality.";
+      if(!rules)body.reasoning = { effort: "low", exclude: true };
+      body.stream = !rules;
+      if(rules){
+        delete body.model;
+        body.models=["google/gemma-4-31b-it:free","google/gemma-4-26b-a4b-it:free","openrouter/free"];
+        body.response_format={type:"json_object"};
+        body.reasoning={effort:"none",exclude:true};
+        body.temperature=0.1;
+      }
       headers["X-Title"] = "Smart Teacher Lab";
       body.provider = { max_price: { prompt: 0, completion: 0 }, allow_fallbacks: true };
       if (model !== "openrouter/free") {
@@ -126,7 +132,7 @@ export async function generate(provider, idea) {
     ? (data.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("")
     : Array.isArray(message) ? message.filter(p => p.type === "text").map(p => p.text || "").join("") : message;
   if (choice?.finish_reason === "length" || data.candidates?.[0]?.finishReason === "MAX_TOKENS")
-    throw new ProviderError("توقف النموذج قبل إكمال الكود. اختصر فكرة الدرس ثم حاول مجدداً.");
+    throw new ProviderError("توقف النموذج قبل إكمال الرد. اختصر فكرة الدرس ثم حاول مجدداً.");
   if (typeof content !== "string" || !content.trim()) throw new ProviderError("أعاد النموذج رداً فارغاً. لم تُنشأ تجربة.");
   return { content, model: data.model || model, provider: id };
 }

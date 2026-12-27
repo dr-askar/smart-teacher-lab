@@ -13,7 +13,7 @@ const labKey = "EXAMPLE-SHARED-CREDENTIAL";
 function fixture(t, { mobile = false, shared = true, error = false, missingOwner = false } = {}) {
   const calls = [];
   const mf = new Miniflare(convertV4MiniflareOptions({
-    modules: ["src/worker.js", "src/providers.js", "src/session.js", "public/experiment.js"].map(path => ({ type: "ESModule", path })),
+    modules: ["src/worker.js", "src/providers.js", "src/session.js", "public/experiment.js","public/spec.js"].map(path => ({ type: "ESModule", path })),
     cf: false, compatibilityDate: "2026-09-01",
     bindings: mobile ? { LAB_GEMINI_KEY: labKey } : shared ? { OPENROUTER_API_KEY: labKey } : {},
     durableObjects: { TEACHERS: { className: "TeacherSession", useSQLite: true } },
@@ -38,7 +38,7 @@ function fixture(t, { mobile = false, shared = true, error = false, missingOwner
       if (pathname === "/api/v1/chat/completions") {
         await new Promise(resolve => setTimeout(resolve, 50));
         if (error) return Response.json({ error: { message: "free-models-per-day " + mockKey } }, { status: 429 });
-        return Response.json({ model: "fixture:free", choices: [{ message: { content: sample } }] });
+        return Response.json({ model: "fixture:free", choices: [{ message: { content: body.response_format ? JSON.stringify({scene:"ohm",a:12,b:6,title:"أوم",goal:"كيف يتغير التيار؟"}) : sample } }] });
       }
       return new Response(null, { status: 404 });
     }
@@ -178,9 +178,9 @@ test("provider quota errors release the lock, no implicit retries or owner fallb
   assert.equal((await a.send("health")).data.limitScope, "browser");
   const body = { prompt: idea, mode: "personal" };
   const result = await a.send("generate", body);
-  assert.equal(result.status, 502);
+  assert.equal(result.status, 429);
   assert.match(result.data.error, /اليومية/);
-  assert.equal((await a.send("generate", body)).status, 502);
+  assert.equal((await a.send("generate", body)).status, 429);
   assert.equal(calls.filter(c => c.pathname.endsWith("completions")).length, 2);
 });
 
@@ -228,4 +228,13 @@ test("streamed UTF8 and split OpenRouter chunks", async () => {
   const data=await collectStream(new Response(new ReadableStream({start(c){for(const v of wire)c.enqueue(Uint8Array.of(v));c.close();}})));
   assert.equal(data.choices[0].message.content,"اختبار");
   await assert.rejects(collectStream(new Response('data: {"choices":[]}\n')));
+});
+test("hybrid returns data only, HTML remains opt-in for the new UI",async t=>{
+ const {browser,calls}=fixture(t),a=browser();
+ await a.send("health");
+ const r=await a.send("generate",{prompt:idea,format:"spec"});
+ assert.equal(r.data.spec.scene,"ohm");assert.equal(r.data.html,undefined);
+ const body=calls.find(x=>x.pathname.endsWith("completions")).body;
+ assert.equal(body.stream,false);assert.equal(body.provider.max_price.completion,0);
+ assert.equal(body.messages[1].content,idea);
 });

@@ -1,0 +1,100 @@
+<style>
+body{margin:0;padding:10px;background:#eff5f8;color:#112d48;font:15px/1.6 system-ui,sans-serif}
+main{max-width:740px;margin:auto}section{padding:12px;border-radius:20px;background:white;margin:8px 0}
+header,label,nav{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+select,button{padding:9px 12px;border-radius:13px;border:1px solid #c8dae4;background:white;color:#163955;font:inherit;max-width:100%}
+button:first-child{background:#086a65;color:white}h2,p{margin:4px 0}small,strong{color:#05766b}
+canvas{width:100%;display:block;border-radius:16px;background:#081d37}
+b,output{direction:ltr;unicode-bidi:isolate;color:#1354aa;font-weight:700}input{width:100%;accent-color:#077d78;height:32px;direction:ltr}
+#val{font-size:21px}#past{color:#814513}#goal{padding-bottom:6px}#test{background:#def4ef}summary{cursor:pointer}
+</style>
+<main><header><small>مختبر الاستكشاف　/　١٫٠</small><select id="scene" aria-label="المشهد"></select></header>
+<h2 id="heading"></h2><p id="goal"></p>
+<canvas width="1200" height="520" aria-label="تمثيل تفاعلي للقانون"></canvas>
+<section><header><strong id="quantity"></strong><output id="val"></output></header>
+<header><b id="formula"></b><button id="pause">إيقاف الحركة</button></header>
+<p id="info"></p><label for="a"><span id="la"></span><b id="va"></b></label><input id="a" type="range">
+<label for="b"><span id="lb"></span><b id="vb"></b></label><input id="b" type="range">
+<nav><button id="pin">ثبّت للمقارنة</button><button id="undo">تراجع</button><button id="reset">البداية</button></nav>
+<p id="past"></p></section>
+<section id="test"><strong>توقّع قبل أن تجرّب</strong><p id="quiz"></p><nav id="choices"></nav><p role="status" id="why"></p></section>
+<details><summary>حدود النموذج</summary><p id="limit"></p></details></main>
+<script>
+(()=>{
+const spec=__SPEC__;
+const $=id=>document.getElementById(id),set=(id,v)=>$(id).textContent=v;
+const pi=Math.PI,rad=pi/180,g=9.81,fmt=x=>Number(x.toFixed(3)).toString();
+const labs={
+lens:['عدسة مجمّعة','متى تصبح الصورة وهمية؟','بعد الجسم','cm',5,80,30,'البعد البؤري','cm',5,30,10,'بعد الصورة','cm','1/f = 1/u + 1/v',(a,b)=>a===b?Infinity:a*b/(a-b),'عدسة رقيقة وأشعة قريبة من المحور. بُعد سالب يعني صورة وهمية، والرسم يتكيّف مع المقياس.','إذا كان الجسم عند ضعفي البعد البؤري، فأين الصورة؟',['عند البؤرة','عند ضعفي البعد','في اللانهاية'],1,'بوضع u = 2f نجد v = 2f والتكبير −1.'],
+ohm:['دارة أومية','هل يتضاعف التيار إذا ضاعفت المقاومة وحدها؟','فرق الجهد','V',0,24,12,'المقاومة','Ω',1,100,6,'شدة التيار','A','I = V / R',(a,b)=>a/b,'مقاوم مثالي ثابت الحرارة ومصدر مثالي. النقاط تُمثّل اتجاه التيار الاصطلاحي وسرعتها توضيحية.','ضاعف المقاومة مع ثبات جهد موجب. ماذا يحدث للتيار؟',['ينخفض للنصف','يتضاعف','لا يتغيّر'],0,'المقاومة في المقام، لذا I الجديد = V / (2R).'],
+snell:['انكسار الضوء','ابحث عن الزاوية التي يختفي عندها الشعاع النافذ.','زاوية السقوط','°',0,89,50,'معامل الوسط الأول','',1,2,1.5,'زاوية الانكسار','°','sin θ₂ = n₁ sin θ₁',(a,b)=>b*Math.sin(a*rad)>1+1e-12?null:Math.asin(Math.min(1,b*Math.sin(a*rad)))/rad,'الوسط الثاني هو الهواء بمعامل 1 تقريباً. الزوايا مع العمود، والشدة غير ممثلة.','من الزجاج (1.5) للهواء بزاوية 50°، ماذا يحدث؟',['ينفذ مستقيماً','ينكسر فقط','انعكاس كلي'],2,'الزاوية الحرجة نحو 41.81° وهي أصغر من 50°.'],
+projectile:['مختبر المقذوفات','جرّب زاويتين مجموعهما 90° وقارن المدى.','سرعة الإطلاق','m/s',1,40,20,'الزاوية','°',0,90,35,'المدى','m','R = v² sin(2θ) / g',(a,b)=>b===90?0:a*a*Math.sin(2*b*rad)/g,'دون مقاومة الهواء، على سطح أفقي وتسارع ثابت 9.81 m/s². المقياس يتكيف مع السرعة.','أي زاوية تعطي أكبر مدى عند ثبات السرعة؟',['30°','45°','60°'],1,'عند 45° يبلغ جيب ضعف الزاوية قيمته القصوى.'],
+pendulum:['البندول البسيط','كيف يتغيّر زمن التأرجح بين الأرض والقمر؟','طول الخيط','m',.1,5,1,'تسارع الجاذبية','m/s²',1,25,9.81,'زمن دورة','s','T = 2π √(L/g)',(a,b)=>2*pi*Math.sqrt(a/b),'اهتزاز صغير بسعة 10°، كتلة نقطية وخيط مثالي بلا احتكاك.','إذا زاد الطول إلى أربعة أمثاله مع ثبات الجاذبية، فالزمن الدوري…',['يتضاعف','يزيد أربع مرات','ينخفض للنصف'],0,'الجذر التربيعي لأربعة هو اثنان.'],
+wave:['موجة مسافرة','غيّر التردد وثبّت طول الموجة. ما سرعة الانتشار المطلوبة؟','التردد','Hz',.5,10,1,'الطول الموجي','m',.5,8,3,'سرعة الانتشار','m/s','v = f λ',(a,b)=>a*b,'موجة جيبية مثالية. تُحسب السرعة المطلوبة، وفي وسط غير مشتت ثابت السرعة لا يتغير المدخلان باستقلال. الحركة مبطأة 5 مرات.','عند ثبات السرعة ومضاعفة التردد، ماذا يحدث للطول الموجي؟',['يتضاعف','يثبت','ينخفض للنصف'],2,'طول الموجة يساوي السرعة مقسومة على التردد.']
+};
+const ctx=$('scene'),c=document.querySelector('canvas').getContext('2d'),mint='#53efd1',gold='#ffd07c',blue='#78baff',white='#eaf3ff';
+c.scale(2,2);
+function line(x,y,u,v,col=blue,w=2,dash=[]){c.strokeStyle=col;c.lineWidth=w;c.setLineDash(dash);c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke();c.setLineDash([])}
+function ball(x,y,r,col){c.fillStyle=col;c.shadowColor=col;c.shadowBlur=15;c.beginPath();c.arc(x,y,r,0,2*pi);c.fill();c.shadowBlur=0}
+function txt(x,y,s,col=white){c.fillStyle=col;c.font='17px sans-serif';c.textAlign='center';c.direction='ltr';c.fillText(s,x,y)}
+let a,b,v,L,t=0,last=0,paused=matchMedia('(prefers-reduced-motion: reduce)').matches,history=[],before;
+function draw(){
+ const grad=c.createLinearGradient(0,0,600,260);grad.addColorStop(0,'#082541');grad.addColorStop(1,'#101932');c.fillStyle=grad;c.fillRect(0,0,600,260);
+ for(let i=0;i<600;i+=25){line(i,0,i,260,'#ffffff0d',1);if(i<260)line(0,i,600,i,'#ffffff0d',1)}
+ switch(ctx.value){
+ case 'lens':{
+ const scale=260/Math.max(a,2*b,Number.isFinite(v)?Math.min(Math.abs(v),6*b):0),f=b*scale,u=a*scale,h=Math.min(62,u*.23,Math.abs(a-b)*scale*.34+9);
+ line(0,130,600,130,'#7792ae');c.fillStyle='#56e9ff55';c.beginPath();c.ellipse(300,130,14,118,0,0,2*pi);c.fill();
+ for(const x of [300-f,300+f]){ball(x,130,4,white);txt(x,152,'F')}
+ function arrow(x,H,col){const y=130-H;line(x,130,x,y,col,5);for(let i of [-6,6])line(x,y,x+i,y+Math.sign(H)*Math.min(11,Math.abs(H)),col,3)}
+ arrow(300-u,h,mint);line(300-u,130-h,300,130-h,gold);line(300,130-h,600,130-h+300*h/f,gold);
+ line(300-u,130-h,600,130+300*h/u,blue);
+ if(v<0){line(300,130-h,0,130-h-300*h/f,gold,1,[5,5]);line(300,130,0,130-300*h/u,blue,1,[5,5])}
+ if(Number.isFinite(v))arrow(300+v*scale,-h*v/a,'#ff87ae');break}
+ case 'ohm':{
+ const points=[[95,62],[505,62],[505,198],[95,198],[95,62]];
+ for(let i=0;i<4;i++)line(...points[i],...points[i+1],mint,4);
+ c.fillStyle='#10213c';c.fillRect(53,110,85,40);line(58,110,132,110,gold,6);line(75,150,115,150,gold,6);txt(43,113,'+');txt(43,156,'−');
+ c.fillRect(210,44,180,36);for(let i=0;i<12;i++)line(210+i*15,62+15*Math.sin(i*pi/2),225+i*15,62+15*Math.sin((i+1)*pi/2),gold,5);
+ txt(300,34,fmt(b)+' Ω');txt(150,139,fmt(a)+' V');txt(315,139,fmt(v)+' A',mint);
+ if(v)for(let i=0;i<16;i++){let p=(i*68.25+t*90*Math.sqrt(v))%1092;ball(p<410?95+p:p<546?505:p<956?1051-p:95,p<410?62:p<546?p-348:p<956?198:1154-p,4,white)}break}
+ case 'snell':{
+ c.fillStyle='#19b6da33';c.fillRect(0,130,600,130);line(0,130,600,130,mint);line(300,0,300,260,white,1,[6,6]);
+ const ray=(angle,sign,col)=>{const r=angle*rad;line(300,130,300+sign*282*Math.sin(r),130-sign*282*Math.cos(r),col,4)};
+ ray(a,-1,gold);if(v!==null)ray(v,1,mint);if(b>1)ray(180-a,1,v===null?gold:'#ffd07c55');txt(75,35,'n = 1');txt(75,231,'n = '+fmt(b));ball(300,130,6,white);break}
+ case 'projectile':{
+ const k=372*g/(a*a),T=2*a*Math.sin(b*rad)/g;
+ line(18,221,580,221,mint);for(let i=0;i<=60;i++){let q=i/60;ball(55+v*k*q,221-k*g*T*T*q*(1-q)/2,1.8,blue)}
+ const q=T?(t/T)%1:0;ball(55+v*k*q,221-k*g*T*T*q*(1-q)/2,10,gold);txt(478,34,'H = '+fmt(g*T*T/8)+' m');txt(475,246,fmt(v)+' m',mint);break}
+ case 'pendulum':{
+ const r=40+34*a,x=10*rad*Math.cos(2*pi*t/v);line(200,20,400,20,white,5);line(300,20,300,240,blue,1,[6,6]);line(300,20,300+r*Math.sin(x),20+r*Math.cos(x),mint,3);ball(300,20,6,mint);ball(300+r*Math.sin(x),20+r*Math.cos(x),14,gold);txt(106,132,'T = '+fmt(v)+' s');break}
+ case 'wave':{
+ line(0,130,600,130,blue);for(let i=0;i<=600;i+=3)ball(i,130-68*Math.sin(2*pi*(i/(60*b)-a*t/5)),i===300?7:2.4,i===300?gold:mint);
+ line(30,232,30+60*b,232,gold,3);txt(150,36,'λ = '+fmt(b)+' m');break}
+ }}
+function frame(now){if(!paused){t+=Math.min(.1,(now-last)/1000);draw()}last=now;if(!paused)raf=requestAnimationFrame(frame)}
+function update(){
+ a=+$('a').value;b=+$('b').value;v=L[15](a,b);set('va',fmt(a)+' '+L[3]);set('vb',fmt(b)+' '+L[8]);
+ set('val',v===null?'انعكاس كلي':!Number.isFinite(v)?'∞':fmt(v)+' '+L[13]);
+ set('info',ctx.value==='lens'?(a===b?'أشعة متوازية':(v<0?'وهمية معتدلة':'حقيقية مقلوبة')+' • التكبير '+fmt(-v/a)+(Math.abs(v)>Math.max(a,6*b)?' • الصورة خارج الإطار':'')):ctx.value==='snell'?(b===1?'لا فرق بين الوسطين':'الزاوية الحرجة '+fmt(Math.asin(1/b)/rad)+'°'):ctx.value==='ohm'?'الاستطاعة '+fmt(a*v)+' W':'');
+ $('undo').disabled=!history.length;draw()
+}
+function start(){
+ L=labs[ctx.value];const custom=spec.scene===ctx.value;
+ set('heading',custom?spec.title:L[0]);set('goal',custom?spec.goal:L[1]);set('quantity',L[12]);set('formula',L[14]);set('limit',L[16]);
+ for(const [id,i] of [['a',2],['b',7]]){const el=$(id);set('l'+id,L[i]);el.min=L[i+2];el.max=L[i+3];el.step='any';el.value=custom?spec[id]:L[i+4]}
+ set('quiz',L[17]);set('choices','');set('why','');set('past','');history=[];t=0;update();before=[a,b];
+ L[18].forEach((s,i)=>{const btn=document.createElement('button');btn.textContent=s;btn.onclick=()=>set('why',i===L[19]?'صحيح • '+L[20]:'جرّب تغيير القيم ثم أعد التفكير.');$('choices').append(btn)})
+}
+for(const key of Object.keys(labs))ctx.add(new Option(labs[key][0],key));
+if(spec.scene)ctx.value=spec.scene;
+ctx.onchange=start;
+for(const id of ['a','b']){$(id).oninput=update;$(id).onchange=()=>{history.push(before);if(history.length>25)history.shift();before=[a,b];update()}}
+$('undo').onclick=()=>{if(history.length){before=history.pop();$('a').value=before[0];$('b').value=before[1];update()}};
+$('pin').onclick=()=>set('past','القياس السابق • '+L[2]+' '+$('va').textContent+' ، '+L[7]+' '+$('vb').textContent+' ← '+$('val').textContent);
+$('reset').onclick=start;
+let raf;function animate(){set('pause',paused?'تشغيل الحركة':'إيقاف الحركة');if(!paused)raf=requestAnimationFrame(frame)}
+$('pause').onclick=()=>{paused=!paused;cancelAnimationFrame(raf);animate()};
+start();animate()
+})();
+</script>

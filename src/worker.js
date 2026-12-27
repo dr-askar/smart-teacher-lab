@@ -1,3 +1,4 @@
+import {rules,parseSpec} from "../public/spec.js";
 import { buildExperiment } from "../public/experiment.js";
 import {
   authorize, callback, clearProof, createSession, personalKey, remaining, reserve, sessionFor
@@ -5,7 +6,7 @@ import {
 import { generate, keySlots, PREFERRED, ProviderError, sharedProvider, testConnection } from "./providers.js";
 export { TeacherSession } from "./session.js";
 
-const VERSION = "lab-stream-v14";
+const VERSION = "lab-hybrid-1.0-stable";
 const json = (body, status = 200, headers = {}) => Response.json(body, { status, headers: {
   "cache-control": "private, no-store", "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff", ...headers
@@ -75,7 +76,12 @@ async function requestAI(req, env, session, body, kind) {
   if (!slot.allowed) return error("هناك طلب قيد التنفيذ. أعد المحاولة عند انتهائه.", 429);
   try {
     if (kind === "test") return json({ ...await testConnection(provider), waitMs: 0 });
-    const output = await generate(provider, prompt);
+    const hybrid = body.format === "spec";
+    const output = await generate(provider, prompt, hybrid ? rules : null);
+    if(hybrid){
+      try {return json({spec:parseSpec(output.content),model:output.model,provider:output.provider,waitMs:0})}
+      catch(e){throw new ProviderError(e.message)}
+    }
     let html;
     try { html = buildExperiment(output.content); }
     catch (e) { throw new ProviderError(e.message); }
@@ -83,7 +89,7 @@ async function requestAI(req, env, session, body, kind) {
   } catch (e) {
     const message = e instanceof ProviderError ? e.message :
       ["TimeoutError", "AbortError"].includes(e?.name) ? "انتهت مهلة الاتصال بالمزوّد." : "تعذّر الاتصال بالمزوّد. حاول لاحقاً.";
-    return json({ error: message, waitMs: 0 }, 502);
+    return json({ error: message, waitMs: 0 }, e instanceof ProviderError ? e.status : 502);
   } finally { await slot.release(); }
 }
 
@@ -131,14 +137,16 @@ async function mobile(env, session, { input, instructions }) {
   if (!slot.allowed) return error("هناك طلب قيد التنفيذ.", 429);
   try {
     const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
-      method: "POST", redirect: "manual", signal: AbortSignal.timeout(55000),
+      method: "POST", redirect: "manual", signal: AbortSignal.timeout(110000),
       headers: { "content-type": "application/json", "x-goog-api-key": env.LAB_GEMINI_KEY },
       body: JSON.stringify({ model: "gemini-3.8-flash", store: false, input,
         system_instruction: "Create only educational simulations or quizzes. " + instructions })
     });
     if (response.status === 429) return error("نفدت الحصة المشتركة مؤقتاً.", 429);
     if (response.status === 503) return error("Gemini غير متاح مؤقتاً.", 503);
-    if (!response.ok) throw Error();
+    if (!response.ok) {
+      return error("رفض Gemini الطلب (" + response.status + ").", 502);
+    }
     const data = await response.json();
     if (data.status !== "completed") throw Error();
     const text = data.steps.filter(s => s.type === "model_output").flatMap(s => s.content)

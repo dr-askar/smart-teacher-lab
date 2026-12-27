@@ -79,7 +79,7 @@ class Check extends Accounts {
                 return "{\"result\":{\"response\":\"<button>Cloudflare</button>\"}}";
             }
             require(url.equals(GROQ_BASE+"/chat/completions"));
-            if(payload.getString("model").equals(GPT))require("medium".equals(payload.getString("reasoning_effort")));
+            if(payload.getString("model").equals(GPT))require("low".equals(payload.getString("reasoning_effort")));
             else require(!payload.has("reasoning_effort"));
             return "{\"choices\":[{\"message\":{\"content\":\""+payload.getString("model")+"\"}}]}";
         }
