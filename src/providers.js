@@ -107,7 +107,8 @@ export async function generate(provider, idea, rules=null) {
       if(!rules)body.reasoning = { effort: "low", exclude: true };
       body.stream = !rules;
       if(rules){
-        body.model="google/gemma-4-26b-a4b-it:free";
+        delete body.model;
+        body.models=["google/gemma-4-31b-it:free","google/gemma-4-26b-a4b-it:free","openrouter/free"];
         body.response_format={type:"json_object"};
         body.reasoning={effort:"none",exclude:true};
         body.temperature=0.1;
