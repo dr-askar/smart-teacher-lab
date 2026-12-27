@@ -15,7 +15,8 @@ function count() { $("counter").textContent = $("prompt").value.length + " / 350
 $("prompt").oninput = count;
 
 const past=[],future=[];
-async function atlas(spec={}){
+const initial={scene:"lens",a:30,b:10,title:"عدسة مجمّعة",goal:"متى تصبح الصورة وهمية؟"};
+async function atlas(spec=initial){
   const res=await fetch("./atlas.txt");
   if(!res.ok)throw Error("تعذر فتح المحرك المحلي.");
   const source=(await res.text()).replace("__SPEC__",()=>JSON.stringify(spec).replaceAll("<","\\u003c"));
@@ -23,7 +24,7 @@ async function atlas(spec={}){
 }
 $("atlas").onclick=async()=>{
  if(busy)return;
- try {preview({title:"مختبر الاستكشاف",html:await atlas()});status("المحاكاة محلية. لم نرسل وصف الدرس.")}catch(e){status(e.message,"error")}
+ try {preview({title:"مختبر الاستكشاف",spec:initial,html:await atlas()});status("المحاكاة محلية. لم نرسل وصف الدرس.")}catch(e){status(e.message,"error")}
 };
 $("back").onclick=()=>{if(!busy&&past.length){future.push(current);preview(past.pop(),false,false)}};
 $("forward").onclick=()=>{if(!busy&&future.length){past.push(current);preview(future.pop(),false,false)}};
@@ -350,7 +351,7 @@ async function init() {
     sessionStorage.removeItem(DRAFT);
   } catch {}
   if (draft?.current?.html) preview(draft.current, false);
-  else {try{preview({title:"مختبر الاستكشاف",html:await atlas()},false)}catch{preset("ohm",false)}}
+  else {try{preview({title:"مختبر الاستكشاف",spec:initial,html:await atlas()},false)}catch{preset("ohm",false)}}
   $("prompt").value = draft?.prompt || "";
   count();
   readLibrary();

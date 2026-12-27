@@ -98,14 +98,15 @@ export async function generate(provider, idea, rules=null) {
     url = GEMINI + "/models/" + encodeURIComponent(model) + ":generateContent";
     body = { systemInstruction: { parts: [{ text: rules || INSTRUCTIONS }] },
       contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: { maxOutputTokens: rules ? 1600 : 8000, temperature: 0.4 } };
+      generationConfig: { maxOutputTokens: rules ? 4096 : 8000, temperature: 0.4 } };
   } else {
     url = (id === "groq" ? GROQ : OR) + "/chat/completions";
-    body = { model, messages, max_tokens: rules ? 1600 : 8000, temperature: 0.4 };
-    if (id === "groq") { delete body.max_tokens; body.max_completion_tokens = rules ? 1600 : 6000; if(model.includes("gpt-oss")) body.reasoning_effort = "low"; }
+    body = { model, messages, max_tokens: rules ? 4096 : 8000, temperature: 0.4 };
+    if (id === "groq") { delete body.max_tokens; body.max_completion_tokens = rules ? 4096 : 6000; if(model.includes("gpt-oss")) body.reasoning_effort = "low"; }
     if (id === "openrouter") {
       body.reasoning = { effort: "low", exclude: true };
-      body.stream = true;
+      body.stream = !rules;
+      if(rules)body.response_format={type:"json_object"};
       headers["X-Title"] = "Smart Teacher Lab";
       body.provider = { max_price: { prompt: 0, completion: 0 }, allow_fallbacks: true };
       if (model !== "openrouter/free") {
@@ -125,7 +126,7 @@ export async function generate(provider, idea, rules=null) {
     ? (data.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("")
     : Array.isArray(message) ? message.filter(p => p.type === "text").map(p => p.text || "").join("") : message;
   if (choice?.finish_reason === "length" || data.candidates?.[0]?.finishReason === "MAX_TOKENS")
-    throw new ProviderError("توقف النموذج قبل إكمال الكود. اختصر فكرة الدرس ثم حاول مجدداً.");
+    throw new ProviderError("توقف النموذج قبل إكمال الرد. اختصر فكرة الدرس ثم حاول مجدداً.");
   if (typeof content !== "string" || !content.trim()) throw new ProviderError("أعاد النموذج رداً فارغاً. لم تُنشأ تجربة.");
   return { content, model: data.model || model, provider: id };
 }
