@@ -44,6 +44,7 @@ class Accounts {
                 try(OutputStream out=c.getOutputStream()){out.write(bytes);}
             }
             int status=c.getResponseCode();
+            if(status==503)throw new Notice("خدمة التوليد غير متاحة مؤقتاً (503). أعد المحاولة أو اختر خدمة أخرى.");
             if(status==429)throw new Notice("الخدمة مشغولة أو نفدت حصتك. انتظر تجدد الحصة.");
             if(status==403||status==401)throw new Notice("التفويض غير متاح لهذا الحساب. تحقق من الصلاحيات ثم أعد الربط.");
             if(status<200||status>=300)throw new Notice("لم تقبل الخدمة الطلب ("+status+").");
@@ -54,6 +55,7 @@ class Accounts {
     static String parseStream(BufferedReader r)throws Exception{
         StringBuilder text=new StringBuilder();String line;int total=0;
         while((line=r.readLine())!=null){
+            if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
             require((total+=line.length())<5000000);
             if(!line.startsWith("data:"))continue;
             String value=line.substring(5).trim();

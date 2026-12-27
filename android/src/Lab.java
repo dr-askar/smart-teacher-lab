@@ -46,7 +46,10 @@ public class Lab extends Activity {
     String provider,document,title,exported,design;
     volatile Accounts.Flow flow;
     volatile boolean dead;
-    static volatile boolean working;
+    volatile boolean working;
+    volatile Thread active;
+    long started;
+    boolean generating;
     final Handler handler=new Handler(Looper.getMainLooper());
     int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     GradientDrawable bg(int color,int radius){
@@ -151,32 +154,51 @@ public class Lab extends Activity {
         dead=true;handler.removeCallbacksAndMessages(null);cancel();super.onDestroy();
     }
     void cancel(){try{if(flow!=null)flow.close();}catch(Exception ignored){}}
-    long left(){return Math.max(0,(prefs.getLong("next",0)-System.currentTimeMillis()+999)/1000);}
+    void stopGeneration(){
+        if(!working||!generating)return;
+        Thread old=active;active=null;working=false;generating=false;
+        if(old!=null)old.interrupt();
+        notice("توقف انتظار النتيجة. يمكنك إعادة المحاولة. قد يكون المزوّد احتسب الطلب.");
+    }
     final Runnable tick=new Runnable(){public void run(){
         if(dead)return;
-        long sec=left();
+        long sec=(SystemClock.elapsedRealtime()-started)/1000;
+        if(generating&&sec>=90)stopGeneration();
         boolean linked=SHARED.equals(provider)||prefs.contains(provider);
         badge.setText(SHARED.equals(provider)?"حصة المختبر • عبر Cloudflare":linked?(automatic()?"تلقائي  •  ":"حسابي  •  ")+provider:"تجارب جاهزة  •  اختر حسابك للتوليد");
-        generate.setText(working?"جارٍ تنفيذ الطلب…":linked?"إنشاء عبر "+provider:"ربط حساب للتوليد");
-        generate.setEnabled(!working&&sec==0);generate.setAlpha(generate.isEnabled()?1f:.58f);
+        generate.setText(generating?"إيقاف الانتظار • "+sec+" ث":working?"جارٍ تنفيذ الطلب…":linked?"إنشاء عبر "+provider:"ربط حساب للتوليد");
+        generate.setEnabled(!working||generating);generate.setAlpha(generate.isEnabled()?1f:.58f);
         accounts.setText(flow!=null?"إلغاء انتظار تسجيل الدخول":"حساباتي");
-        clock.setText(sec>0?"المحاولة التالية بعد "+sec+" ثانية":"محاولة واحدة كل دقيقة على هذا الجهاز");
+        clock.setText(working?"بانتظار الرد…":"يمكنك المحاولة فوراً");
         handler.postDelayed(this,500);
     }};
     interface Task {void run()throws Exception;}
-    void job(String message,Task task){
-        if(working)return;
-        working=true;notice(message);
-        new Thread(()->{
-            try{task.run();}
-            catch(Exception e){
-                String msg=e instanceof Accounts.Notice?e.getMessage():e instanceof java.net.SocketTimeoutException?
-                    "انتهت مهلة الاتصال. حاول مجدداً.":"لم تكتمل العملية. تحقق من الإنترنت أو أعد الربط.";
-                ui(()->notice(msg));
-            }finally{flow=null;working=false;}
-        }).start();
+    static String describe(Exception e){
+        if(e instanceof Accounts.Notice)return e.getMessage();
+        if(e instanceof java.net.SocketTimeoutException)return "انتهت مهلة الاتصال. أعد المحاولة أو غيّر الخدمة.";
+        if(e instanceof java.net.UnknownHostException)return "تعذّر الوصول إلى عنوان الخدمة. تحقق من الإنترنت.";
+        if(e instanceof org.json.JSONException)return "ردّ المزوّد بصيغة غير متوقعة. جرّب نموذجاً آخر.";
+        if(e instanceof java.security.GeneralSecurityException)return "تعذّر فتح بيانات الحساب على الهاتف. أعد ربطه.";
+        if(e instanceof IOException)return "انقطع الاتصال أو وصل رد غير مكتمل. أعد المحاولة.";
+        return "تعذّرت معالجة النتيجة. جرّب وصفاً أقصر أو خدمة أخرى.";
     }
-    void ui(Runnable fn){runOnUiThread(()->{if(!dead)fn.run();});}
+    void job(String message,Task task){job(message,task,false);}
+    void job(String message,Task task,boolean generation){
+        if(working)return;
+        started=SystemClock.elapsedRealtime();generating=generation;
+        working=true;notice(message);
+        active=new Thread(()->{
+            Thread self=Thread.currentThread();
+            try{task.run();}
+            catch(Exception e){ui(()->notice(describe(e)));}
+            finally{handler.post(()->{if(active==self){flow=null;working=false;generating=false;active=null;}});}
+        });
+        active.start();
+    }
+    void ui(Runnable fn){
+        Thread owner=Thread.currentThread();
+        runOnUiThread(()->{if(!dead&&(owner==active||owner==getMainLooper().getThread()))fn.run();});
+    }
     SecretKey secret()throws Exception{
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
         if(ks.containsAlias("lab"))return (SecretKey)ks.getKey("lab",null);
@@ -220,7 +242,7 @@ public class Lab extends Activity {
             if(automatic()){prefs.edit().putBoolean("auto",false).apply();notice("تم إيقاف التبديل التلقائي.");return;}
             if(linked().size()<2){toast("اربط خدمتين على الأقل للتبديل بينهما.");return;}
             new AlertDialog.Builder(this).setTitle("التبديل عند الفشل")
-                .setMessage("يبدأ التطبيق بالحساب المحدد ويستمر معه عند النجاح. إذا فشلت المحاولة يختار الحساب التالي من حساباتك المرتبطة. لن يرسل الوصف إلا عند ضغطك بعد دقيقة. تسري حدود وخطة كل حساب، بما فيها حصة ChatGPT إن ربطته.")
+                .setMessage("يبدأ التطبيق بالحساب المحدد ويستمر معه عند النجاح. إذا فشلت المحاولة يختار الحساب التالي من حساباتك المرتبطة. لن يرسل الوصف إلا عند ضغطك مجدداً. تسري حدود وخطة كل حساب، بما فيها حصة ChatGPT إن ربطته.")
                 .setPositiveButton("تفعيل",(x,y)->{prefs.edit().putBoolean("auto",true).apply();notice("تم التفعيل. يظهر اسم الخدمة على زر الإنشاء.");})
                 .setNegativeButton("إلغاء",null).show();
         }).show();
@@ -348,14 +370,15 @@ public class Lab extends Activity {
             try(OutputStream out=c.getOutputStream()){out.write(data);}
             int code=c.getResponseCode();
             if(code==428)prefs.edit().remove("mobileSession").apply();
-            if(code!=200)throw new Accounts.Notice(code==429?"انتظر انتهاء المهلة أو تجدّد الحصة المشتركة.":"تعذّر استخدام المشترك. يمكنك اختيار حسابك الشخصي.");
+            if(code==503)prefs.edit().remove("mobileSession").apply();
+            if(code!=200)throw new Accounts.Notice(code==429?"طلب آخر قيد التنفيذ أو نفدت حصة Gemini.":code==503?"Gemini المشترك غير متاح (503). اختر حساباً شخصياً من حساباتي.":"تعذّر استخدام المشترك ("+code+"). اختر حساباً شخصياً.");
             return new JSONObject(Accounts.read(c.getInputStream())).getString("text");
         }finally{c.disconnect();}
     }
-    void create(){request(null,null,null);}
+    void create(){if(generating){if(SystemClock.elapsedRealtime()-started>900)stopGeneration();return;}request(null,null,null);}
     void request(String previous,String change,String name){
         boolean editing=previous!=null;
-        if(working||left()>0)return;
+        if(working)return;
         String id=provider,idea=editing?change:prompt.getText().toString().trim();
         if(!SHARED.equals(id)&&!prefs.contains(id)){choose();return;}
         if((!editing&&idea.length()<4)||idea.length()>3500){notice("اكتب وصفاً بين 4 و3500 حرف.");return;}
@@ -365,31 +388,34 @@ public class Lab extends Activity {
         boolean router=id.equals(ROUTER);
         String modelName=router?Lesson.FREE[pick]:id.equals(Accounts.GEM)?Accounts.FLASH:id;
         String instructions=(quiz?Lesson.GAME:design)+Lesson.brief(idea,grade,quiz)+(editing?Studio.EDIT:"");
-        prefs.edit().putInt("grade",grade).putLong("next",System.currentTimeMillis()+60000).commit();
+        prefs.edit().putInt("grade",grade).remove("next").apply();
         job("جارٍ إنشاء التجربة عبر "+modelName+"…",()->{
             try {
             JSONObject t=SHARED.equals(id)?null:token(id);
             if(id.equals(CHAT)&&t.getLong("expiry")<System.currentTimeMillis()+90000){
                 t=api.refresh(t);saveToken(id,t);
             }
+            if(active!=Thread.currentThread())return;
             String input=editing?"التعديل المطلوب من المعلم\n"+change+"\nالصفحة السابقة\n"+previous:idea;
             String raw=SHARED.equals(id)?shared(instructions,input):api.generate(t,instructions,input,pick);
             String fragment=quiz?Lesson.game(raw,asset("game.txt")):raw;
 
             String doc=wrap(fragment);
+            if(active!=Thread.currentThread())return;
             if(router)rank(pick,1);
             ui(()->{if(editing)history.changed(previous);else history.clear();pendingRating=router?pick:-1;document=doc;title=editing?name:idea.substring(0,Math.min(50,idea.length()));notice("تم التوليد عبر "+modelName+". راجع التجربة قبل التدريس.");preview();});
             }catch(Exception e){
+                if(active!=Thread.currentThread())return;
                 if(router)rank(pick,-2);
                 if(!automatic()||linked().size()<2){
-                    if(router)throw new Accounts.Notice((e instanceof Accounts.Notice?e.getMessage():"تعذّر إكمال التجربة.")+" في المحاولة التالية سيُستخدم "+Lesson.FREE[pickModel()]);
+                    if(router)throw new Accounts.Notice((describe(e))+" في المحاولة التالية سيُستخدم "+Lesson.FREE[pickModel()]);
                     throw e;
                 }
                 String next=Accounts.next(id,linked());
-                String reason=e instanceof Accounts.Notice?e.getMessage():"تعذّر إكمال التجربة.";
+                String reason=describe(e);
                 ui(()->{select(next);notice(id+" — "+reason+" المحاولة التالية عبر "+next+" عند ضغطك. لم يُرسل طلب آخر.");});
             }
-        });
+        },true);
     }
     static String wrap(String raw)throws Exception{return Studio.page(raw);}
     void revise(Dialog preview,String doc,String name){
@@ -402,14 +428,14 @@ public class Lab extends Activity {
         Button send=edit.getButton(AlertDialog.BUTTON_POSITIVE);
         Runnable timer=new Runnable(){public void run(){
             if(!edit.isShowing())return;
-            long seconds=left();send.setEnabled(seconds==0&&!working);
-            send.setText(seconds>0?"انتظر "+seconds+" ث":"تطبيق");
+            send.setEnabled(!working);
+            send.setText("تطبيق");
             handler.postDelayed(this,500);
         }};timer.run();
         send.setOnClickListener(v->{
             String change=text.getText().toString().trim();
             if(change.isEmpty()||change.length()>3500){toast("اكتب التعديل في 3500 حرف كحد أقصى");return;}
-            if(working||left()>0)return;
+            if(working)return;
             edit.dismiss();preview.dismiss();request(doc,change,name);
         });
     }
