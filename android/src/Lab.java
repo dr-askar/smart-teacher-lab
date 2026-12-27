@@ -86,6 +86,7 @@ public class Lab extends Activity {
         label("مختبر المعلم الذكي",25,INK).setTypeface(Typeface.DEFAULT_BOLD);
         badge=label("",15,GREEN);
         accounts=button(root,"حسابات التوليد",Color.WHITE,this::choose);
+        button(root,"اختبار توليد قصير",Color.WHITE,this::probe);
         label("ماذا تريد أن يجرّب طلابك؟",18,INK).setTypeface(Typeface.DEFAULT_BOLD);
         prompt=new EditText(this);prompt.setMinLines(4);prompt.setMaxLines(7);
         prompt.setGravity(Gravity.TOP|Gravity.START);prompt.setBackground(bg(Color.WHITE,14));
@@ -376,6 +377,35 @@ public class Lab extends Activity {
         }finally{c.disconnect();}
     }
     void create(){if(generating){if(SystemClock.elapsedRealtime()-started>900)stopGeneration();return;}request(null,null,null);}
+    void probe(){
+        if(working)return;
+        String id=provider;
+        if(!SHARED.equals(id)&&!prefs.contains(id)){choose();return;}
+        new AlertDialog.Builder(this).setTitle("اختبار "+id)
+          .setMessage("سيُرسل طلب حساب بسيط فقط إلى هذه الخدمة. يُحتسب من حصتك ولا يرسل درساً أو ملفات.")
+          .setNegativeButton("إلغاء",null).setPositiveButton("اختبار",(d,i)->{
+            int pick=pickModel();
+            job("اختبار توليد عبر "+id+"…",()->{
+                try{
+                    String rule="Answer arithmetic with digits only.",question="What is 23 + 14?";
+                    JSONObject t=SHARED.equals(id)?null:ready(id);
+                    if(active!=Thread.currentThread())return;
+                    String answer=SHARED.equals(id)?shared(rule,question):api.generate(t,rule,question,pick);
+                    String result=answer.trim().matches("(?s).*(?<![0-9])37(?![0-9]).*")?
+                        "نجح التوليد القصير. إذا فشلت التجربة، راجع طول الطلب وبنية الصفحة.":"وصل رد لكنه لم يطابق الجواب المتوقع.";
+                    ui(()->notice(id+" • "+result));
+                }catch(Exception e){throw new Accounts.Notice(id+" • "+describe(e));}
+            },true);
+          }).show();
+    }
+    JSONObject ready(String id)throws Exception{
+        JSONObject t=token(id);
+        if(id.equals(CHAT)&&t.getLong("expiry")<System.currentTimeMillis()+90000){
+            if(!t.has("refresh_token"))throw new Accounts.Notice("انتهت الجلسة. جدّد ربط ChatGPT من حساباتي.");
+            t=api.refresh(t);saveToken(id,t);
+        }
+        return t;
+    }
     void request(String previous,String change,String name){
         boolean editing=previous!=null;
         if(working)return;
@@ -391,10 +421,7 @@ public class Lab extends Activity {
         prefs.edit().putInt("grade",grade).remove("next").apply();
         job("جارٍ إنشاء التجربة عبر "+modelName+"…",()->{
             try {
-            JSONObject t=SHARED.equals(id)?null:token(id);
-            if(id.equals(CHAT)&&t.getLong("expiry")<System.currentTimeMillis()+90000){
-                t=api.refresh(t);saveToken(id,t);
-            }
+            JSONObject t=SHARED.equals(id)?null:ready(id);
             if(active!=Thread.currentThread())return;
             String input=editing?"التعديل المطلوب من المعلم\n"+change+"\nالصفحة السابقة\n"+previous:idea;
             String raw=SHARED.equals(id)?shared(instructions,input):api.generate(t,instructions,input,pick);
@@ -402,14 +429,16 @@ public class Lab extends Activity {
 
             String doc=wrap(fragment);
             if(active!=Thread.currentThread())return;
-            if(router)rank(pick,1);
-            ui(()->{if(editing)history.changed(previous);else history.clear();pendingRating=router?pick:-1;document=doc;title=editing?name:idea.substring(0,Math.min(50,idea.length()));notice("تم التوليد عبر "+modelName+". راجع التجربة قبل التدريس.");preview();});
+            String served=router?t.optString("served",""):modelName;
+            int servedIndex=router?Arrays.asList(Lesson.FREE).indexOf(served):-1;
+            if(servedIndex>=0)rank(servedIndex,1);
+            ui(()->{if(editing)history.changed(previous);else history.clear();pendingRating=servedIndex;document=doc;title=editing?name:idea.substring(0,Math.min(50,idea.length()));notice("تم التوليد عبر "+(served.isEmpty()?id:served)+". راجع التجربة قبل التدريس.");preview();});
             }catch(Exception e){
                 if(active!=Thread.currentThread())return;
                 if(router)rank(pick,-2);
                 if(!automatic()||linked().size()<2){
                     if(router)throw new Accounts.Notice((describe(e))+" في المحاولة التالية سيُستخدم "+Lesson.FREE[pickModel()]);
-                    throw e;
+                    throw new Accounts.Notice(id+" • "+describe(e));
                 }
                 String next=Accounts.next(id,linked());
                 String reason=describe(e);

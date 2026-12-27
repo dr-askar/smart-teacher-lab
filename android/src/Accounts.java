@@ -44,6 +44,14 @@ class Accounts {
                 try(OutputStream out=c.getOutputStream()){out.write(bytes);}
             }
             int status=c.getResponseCode();
+            if(status==429||status==400||status==403){
+                String why="";
+                if(c.getErrorStream()!=null)try{why=read(c.getErrorStream()).toLowerCase(Locale.ROOT);}catch(IOException ignored){}
+                if(why.contains("free-models-per-day")||why.contains("per_day"))throw new Notice("انتهت الحصة اليومية. تغيير النموذج على الحساب نفسه لن يجدّدها.");
+                if(why.contains("api_key_invalid")||why.contains("api key not valid"))throw new Notice("مفتاح Gemini غير صالح. حدّثه من حساباتي.");
+                if(why.contains("invalid_grant"))throw new Notice("انتهى تفويض الحساب. أعد الربط من حساباتي.");
+                if(why.contains("context_length")||why.contains("too many tokens"))throw new Notice("الطلب أكبر من سعة النموذج. اختصر الوصف أو التعديل.");
+            }
             if(status==503)throw new Notice("خدمة التوليد غير متاحة مؤقتاً (503). أعد المحاولة أو اختر خدمة أخرى.");
             if(status==429)throw new Notice("الخدمة مشغولة أو نفدت حصتك. انتظر تجدد الحصة.");
             if(status==403||status==401)throw new Notice("التفويض غير متاح لهذا الحساب. تحقق من الصلاحيات ثم أعد الربط.");
@@ -52,6 +60,16 @@ class Accounts {
             return read(c.getInputStream());
         } finally {c.disconnect();}
     }
+    static String parts(JSONArray parts)throws JSONException{
+        StringBuilder text=new StringBuilder();
+        for(int i=0;parts!=null&&i<parts.length();i++){
+            JSONObject p=parts.optJSONObject(i);
+            if(p==null||p.optBoolean("thought"))continue;
+            String type=p.optString("type","text");
+            if(type.equals("text")||type.equals("output_text"))text.append(p.optString("text",""));
+        }
+        return text.toString();
+    }
     static String parseStream(BufferedReader r)throws Exception{
         StringBuilder text=new StringBuilder();String line;int total=0;
         while((line=r.readLine())!=null){
@@ -59,14 +77,32 @@ class Accounts {
             require((total+=line.length())<5000000);
             if(!line.startsWith("data:"))continue;
             String value=line.substring(5).trim();
+            if(value.isEmpty())continue;
             if(value.equals("[DONE]"))break;
             JSONObject evt=new JSONObject(value);
             String type=evt.optString("type");
-            if(type.equals("response.output_text.delta"))text.append(evt.getString("delta"));
-            if(type.equals("response.completed")&&text.length()>0)return text.toString();
-            if(type.matches("response.failed|error|response.incomplete"))break;
+            if(type.equals("response.output_text.delta"))text.append(evt.optString("delta",""));
+            if(type.equals("response.output_text.done")&&text.length()==0)text.append(evt.optString("text",""));
+            if(type.equals("response.completed")){
+                if(text.length()>0)return text.toString();
+                JSONObject response=evt.optJSONObject("response");
+                JSONArray output=response==null?null:response.optJSONArray("output");
+                for(int i=0;output!=null&&i<output.length();i++){
+                    JSONObject item=output.getJSONObject(i);
+                    if("message".equals(item.optString("type")))text.append(parts(item.optJSONArray("content")));
+                }
+                if(text.length()>0)return text.toString();
+                throw new Notice("اكتمل رد ChatGPT بلا محتوى نصي.");
+            }
+            if(type.equals("response.failed")||type.equals("error")){
+                String err=value.toLowerCase(Locale.ROOT);
+                if(err.contains("limit")||err.contains("quota"))throw new Notice("بلغ الحساب حد الاستخدام المتاح في ChatGPT.");
+                if(err.contains("auth")||err.contains("expired"))throw new Notice("أعد تفويض ChatGPT من حساباتي.");
+                throw new Notice("أوقف ChatGPT التوليد قبل اكتمال الرد.");
+            }
+            if(type.equals("response.incomplete"))break;
         }
-        throw new Notice("لم يكتمل رد ChatGPT. جرّب فكرة أبسط.");
+        throw new Notice("انقطع رد ChatGPT قبل اكتماله. حاول مجدداً.");
     }
     static class Flow implements AutoCloseable{
         final String state=random(),nonce=random(),verifier=random(),redirect,link;
@@ -202,6 +238,8 @@ class Accounts {
                 if("text".equals(part.optString("type")))text.append(part.optString("text"));
             }
         }
+        if(text.length()==0)text.append(parts(data.optJSONArray("outputs")));
+        if(text.length()==0)text.append(data.optString("output_text",""));
         if(text.length()==0)throw new Notice("لم يصل نص من Gemini. تحقق من وصف الدرس وحصة الحساب.");
         return text.toString();
     }
@@ -252,14 +290,23 @@ class Accounts {
         JSONObject user=new JSONObject().put("role","user").put("content",idea);
         if(token.has("key")){
             JSONArray messages=new JSONArray().put(new JSONObject().put("role","system").put("content",instructions)).put(user);
-            JSONObject req=new JSONObject().put("model",Lesson.FREE[pick]).put("messages",messages).put("max_tokens",8000);
-            JSONObject choice=new JSONObject(call(OR+"/chat/completions",token.getString("key"),req.toString(),false))
-                .getJSONArray("choices").getJSONObject(0);
+            JSONArray candidates=new JSONArray().put(Lesson.FREE[pick]).put(Lesson.FREE[(pick+1)%Lesson.FREE.length]).put("openrouter/free");
+            JSONObject route=new JSONObject().put("allow_fallbacks",true).put("max_price",new JSONObject().put("prompt",0).put("completion",0));
+            JSONObject req=new JSONObject().put("models",candidates).put("reasoning",new JSONObject().put("effort","low").put("exclude",true)).put("provider",route).put("messages",messages).put("max_tokens",8000);
+            JSONObject response=new JSONObject(call(OR+"/chat/completions",token.getString("key"),req.toString(),false));
+            if(response.has("error"))throw new Notice("تعذّر توفير نموذج مجاني. تحقق من حصة OpenRouter.");
+            JSONObject choice=response.getJSONArray("choices").getJSONObject(0);
             if("length".equals(choice.optString("finish_reason")))throw new Notice("انتهت مساحة الرد قبل اكتمال التجربة.");
-            return choice.getJSONObject("message").getString("content");
+            Object body=choice.getJSONObject("message").opt("content");
+            String result=body instanceof JSONArray?parts((JSONArray)body):body instanceof String?(String)body:"";
+            if(result.trim().isEmpty())throw new Notice("لم يُرجع OpenRouter محتوى نصياً. جرّب نموذجاً آخر.");
+            token.put("served",response.optString("model",""));
+            return result;
         }
         String access=token.getString("access_token");
-        JSONArray models=new JSONObject(call(API+"/models",access,null,false)).getJSONArray("models");
+        JSONObject list=new JSONObject(call(API+"/models",access,null,false));
+        JSONArray models=list.optJSONArray("models");
+        if(models==null)throw new Notice("لم تصل قائمة نماذج اشتراك ChatGPT. جدّد التفويض من حساباتي.");
         for(int i=0;i<models.length();i++){
             JSONObject model=models.getJSONObject(i);
             if(!"list".equals(model.optString("visibility")))continue;

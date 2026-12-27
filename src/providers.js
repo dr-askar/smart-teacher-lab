@@ -50,7 +50,7 @@ async function freeModel() {
       catalogUntil = Date.now() + 600000;
     } catch { catalog = []; catalogUntil = Date.now() + 60000; }
   }
-  return catalog.length ? catalog[Math.floor(Date.now() / 60000) % catalog.length] : "openrouter/free";
+  return catalog.length ? (catalog.find(id => id.includes("gemma-4-31b")) || catalog[0]) : "openrouter/free";
 }
 
 export class ProviderError extends Error {}
@@ -67,13 +67,13 @@ async function checked(response, personal) {
     "انتهى التفويض أو رُفض. افصل الحساب ثم اربطه مجدداً." : "رفض المزود الاتصال بالمختبر. يمكنك ربط حسابك الخاص.");
   if (code === 503) throw new ProviderError("المزوّد غير متاح مؤقتاً (503). أعد المحاولة أو غيّر الخدمة.");
   if (code === 429) {
-    const daily = /free-models-per-day|daily/i.test(String(data?.error?.message));
+    const daily = /free-models-per-day|daily/i.test(JSON.stringify(data?.error || {}));
     throw new ProviderError(daily ?
-      "انتهت الحصة اليومية المجانية. انتظر تجددها أو استخدم النسخ واللصق. انتهاء العدّاد لا يجدّد الحصة." :
-      "الخدمة مزدحمة أو بلغت حد الاستخدام. جرّب لاحقاً أو استخدم النسخ واللصق.");
+      "انتهت الحصة اليومية المجانية. انتظر تجددها أو استخدم النسخ واللصق." :
+      "رفض المزوّد الطلب (429). قد تكون النماذج مشغولة أو الحصة مستنفدة.");
   }
   if (code === 402) throw new ProviderError("رفض المزود الطلب بسبب حدود الرصيد. يمكنك استخدام النسخ واللصق.");
-  if (!response.ok || !data || data.error) throw new ProviderError("تعذر الحصول على رد صالح من الخدمة. جرّب لاحقاً.");
+  if (!response.ok || !data || data.error) throw new ProviderError("رد غير مكتمل من المزوّد (" + (code || response.status) + "). جرّب لاحقاً.");
   return data;
 }
 
@@ -101,8 +101,15 @@ export async function generate(provider, idea) {
     url = (id === "groq" ? GROQ : OR) + "/chat/completions";
     body = { model, messages, max_tokens: 5200, temperature: 0.4 };
     if (id === "openrouter") {
+      body.reasoning = { effort: "low", exclude: true };
+      body.max_tokens = 4300;
       headers["X-Title"] = "Smart Teacher Lab";
-      body.provider = { max_price: { prompt: 0, completion: 0 }, allow_fallbacks: false };
+      body.provider = { max_price: { prompt: 0, completion: 0 }, allow_fallbacks: true };
+      if (model !== "openrouter/free") {
+        body.models = [...new Set([model, ...catalog, "openrouter/free"])].slice(0, 3);
+        body.models[body.models.length - 1] = "openrouter/free";
+        delete body.model;
+      }
     }
   }
   // One generation only. Never use another account or provider on failure.

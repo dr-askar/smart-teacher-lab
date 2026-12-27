@@ -20,10 +20,24 @@ class Check extends Accounts {
             require(url.equals(API+"/responses")&&!new JSONObject(body).getBoolean("store"));
             return parseStream(new BufferedReader(new StringReader("data: {\"type\":\"response.output_text.delta\",\"delta\":\"<button>test</button>\"}\n\ndata: {\"type\":\"response.completed\"}\n")));
         }
-        require(new JSONObject(body).getString("model").equals(Lesson.FREE[0]));
+        JSONObject req=new JSONObject(body);
+        require(req.getJSONArray("models").getString(0).equals(Lesson.FREE[0]));
+        require(req.getJSONArray("models").getString(2).equals("openrouter/free"));
+        require(req.getJSONObject("provider").getJSONObject("max_price").getInt("completion")==0);
         return "{\"choices\":[{\"message\":{\"content\":\"<button>test</button>\"}}]}";
     }
     void test()throws Exception{
+        JSONObject part=new JSONObject().put("type","output_text").put("text","37");
+        JSONObject message=new JSONObject().put("type","message").put("content",new JSONArray().put(part));
+        JSONObject response=new JSONObject().put("output",new JSONArray().put(message));
+        JSONObject evt=new JSONObject().put("response",response).put("type","response.completed");
+        require(parseStream(new BufferedReader(new StringReader("data: "+evt+"\n"))).equals("37"));
+        require(parts(new JSONArray().put(part).put(part)).equals("3737"));
+        try{
+            parseStream(new BufferedReader(new StringReader("data: {\"type\":\"response.failed\",\"code\":\"rate_limit\"}\n")));
+            throw new AssertionError();
+        }catch(Notice expected){require(expected.getMessage().contains("حد الاستخدام"));}
+
         KeyPairGenerator gen=KeyPairGenerator.getInstance("RSA");gen.initialize(2048);
         KeyPair kp=gen.generateKeyPair();RSAPublicKey pub=(RSAPublicKey)kp.getPublic();
         jwks=new JSONObject().put("keys",new JSONArray().put(new JSONObject().put("kid","k").put("kty","RSA").put("n",b64(pub.getModulus().toByteArray())).put("e",b64(pub.getPublicExponent().toByteArray())))).toString();
