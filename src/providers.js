@@ -107,15 +107,10 @@ export async function generate(provider, idea, rules=null) {
       if(!rules)body.reasoning = { effort: "low", exclude: true };
       body.stream = !rules;
       if(rules){
-        delete body.model;
-        body.models=["liquid/lfm-3-1.7b:free","particle-ai/particle-1:free","openrouter/free"];
-        body.reasoning={enabled:false};
-        body.response_format={type:"json_schema",json_schema:{name:"scene",strict:true,schema:{
-          type:"object",additionalProperties:false,required:["scene","title","goal","a","b"],
-          properties:{scene:{type:"string",enum:["lens","ohm","projectile","snell","wave","pendulum","unsupported"]},
-            title:{type:"string"},goal:{type:"string"},a:{type:"number"},b:{type:"number"}}
-        }}};
-        messages[0].content=rules.replace('{"unsupported":true}', 'use scene unsupported with a=b=0 and short title and goal');
+        body.model="google/gemma-4-26b-a4b-it:free";
+        body.response_format={type:"json_object"};
+        body.reasoning={effort:"none",exclude:true};
+        body.temperature=0.1;
       }
       headers["X-Title"] = "Smart Teacher Lab";
       body.provider = { max_price: { prompt: 0, completion: 0 }, allow_fallbacks: true };
