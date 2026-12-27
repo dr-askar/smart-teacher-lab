@@ -13,7 +13,7 @@ const labKey = "EXAMPLE-SHARED-CREDENTIAL";
 function fixture(t, { mobile = false, shared = true, error = false, missingOwner = false } = {}) {
   const calls = [];
   const mf = new Miniflare(convertV4MiniflareOptions({
-    modules: ["src/worker.js", "src/providers.js", "src/session.js", "public/experiment.js"].map(path => ({ type: "ESModule", path })),
+    modules: ["src/worker.js", "src/providers.js", "src/session.js", "public/experiment.js","public/spec.js"].map(path => ({ type: "ESModule", path })),
     cf: false, compatibilityDate: "2026-09-01",
     bindings: mobile ? { LAB_GEMINI_KEY: labKey } : shared ? { OPENROUTER_API_KEY: labKey } : {},
     durableObjects: { TEACHERS: { className: "TeacherSession", useSQLite: true } },
@@ -178,9 +178,9 @@ test("provider quota errors release the lock, no implicit retries or owner fallb
   assert.equal((await a.send("health")).data.limitScope, "browser");
   const body = { prompt: idea, mode: "personal" };
   const result = await a.send("generate", body);
-  assert.equal(result.status, 502);
+  assert.equal(result.status, 429);
   assert.match(result.data.error, /اليومية/);
-  assert.equal((await a.send("generate", body)).status, 502);
+  assert.equal((await a.send("generate", body)).status, 429);
   assert.equal(calls.filter(c => c.pathname.endsWith("completions")).length, 2);
 });
 

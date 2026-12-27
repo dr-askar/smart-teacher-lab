@@ -116,3 +116,10 @@ dialog textarea{max-height:150px}
   .choices>*,.controls button{font-size:12px;padding-inline:3px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+body{background:linear-gradient(145deg,#e1f4ef,#f4f8ff 55%,#e5eefa);min-height:100vh}
+.hero h1 span{color:#05746b}
+#atlas{background:linear-gradient(115deg,#113554,#05746b);margin:10px 0}
+#format{width:100%;padding:12px;border:1px solid #9dbdc4;border-radius:12px;font:inherit;color:#123550;background:white;margin:10px 0}
+#stage{margin-top:10px;border-radius:18px}
+#stage iframe{height:min(75vh,780px)}
+.panel{box-shadow:0 12px 40px #17314c0c}

@@ -1,3 +1,4 @@
+import {parseSpec} from "./spec.js";
 import { buildExperiment, INSTRUCTIONS, lessonRequest, standalone } from "./experiment.js";
 import { templates, wrap } from "./templates.js";
 
@@ -13,7 +14,36 @@ function status(text, kind = "") {
 function count() { $("counter").textContent = $("prompt").value.length + " / 3500"; }
 $("prompt").oninput = count;
 
-function preview(item, move = true) {
+const past=[],future=[];
+async function atlas(spec={}){
+  const res=await fetch("./atlas.txt");
+  if(!res.ok)throw Error("تعذر فتح المحرك المحلي.");
+  const source=(await res.text()).replace("__SPEC__",()=>JSON.stringify(spec).replaceAll("<","\\u003c"));
+  return buildExperiment(source);
+}
+$("atlas").onclick=async()=>{
+ if(busy)return;
+ try {preview({title:"مختبر الاستكشاف",html:await atlas()});status("المحاكاة محلية. لم نرسل وصف الدرس.")}catch(e){status(e.message,"error")}
+};
+$("back").onclick=()=>{if(!busy&&past.length){future.push(current);preview(past.pop(),false,false)}};
+$("forward").onclick=()=>{if(!busy&&future.length){past.push(current);preview(future.pop(),false,false)}};
+$("edit").onclick=()=>{
+ if(!current||busy)return;
+ if(current.spec){
+   const s={...current.spec};
+   const goal=window.prompt("سؤال الاستكشاف",s.goal);if(!goal)return;
+   s.goal=goal;
+   const values=window.prompt("قيمتا البداية بالترتيب، افصل بفاصلة",s.a+","+s.b);if(!values)return;
+   const pair=values.split(/[,،]/);if(pair.length!==2||pair.some(x=>!x.trim()))return status("أدخل قيمتين.","error");
+   [s.a,s.b]=pair.map(Number);
+   try{parseSpec(JSON.stringify(s));atlas(s).then(html=>preview({...current,html,spec:s})).catch(e=>status(e.message,"error"))}catch(e){status(e.message,"error")}
+ }else{
+   $("manualBtn").click();$("pasted").value=current.html;
+ }
+};
+function preview(item, move = true, record=true) {
+  if(record&&current){past.push(current);if(past.length>10)past.shift();future.length=0}
+  $("back").disabled=!past.length;$("forward").disabled=!future.length;
   current = item;
   $("title").value = item.title;
   $("savedStatus").textContent = "";
@@ -53,6 +83,7 @@ document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.close
 
 function controls() {
   const unavailable = !info?.configured || !!busy;
+  $("format").disabled=!!busy;
   $("generate").disabled = unavailable;
   $("test").disabled = unavailable;
   $("generateText").textContent = busy === "generate" ? "جارٍ إنشاء التجربة…" : "إنشاء التجربة";
@@ -136,11 +167,15 @@ async function run(kind) {
   busy = kind;
   controls();
   const generate = kind === "generate";
-  status(generate ? "جارٍ إنشاء التجربة. قد يستغرق ذلك دقيقة." : "جارٍ التحقق من الاتصال دون توليد تجربة…");
+  status(generate ? "جارٍ إنشاء التجربة. يمكنك إعادة المحاولة فور انتهاء الطلب." : "جارٍ التحقق من الاتصال دون توليد تجربة…");
   try {
-    const data = await request(kind, { mode: info.linked ? "personal" : "guest", ...(generate ? { prompt } : {}) });
+    const data = await request(kind, { mode: info.linked ? "personal" : "guest", ...(generate ? { prompt, format:$("format").value } : {}) });
     if (generate) {
-      preview({ html: data.html, title: prompt.slice(0, 65), prompt });
+      if($("format").value==="spec"){
+        if(!data.spec)throw Error("خادم الموقع لم يفعّل التوليد الهجين بعد.");
+        const spec=parseSpec(JSON.stringify(data.spec));
+        preview({html:await atlas(spec),title:spec.title,spec,prompt});
+      }else preview({ html: data.html, title: prompt.slice(0, 65), prompt });
       status("تم إنشاء التجربة باستخدام " + data.model + ". راجع الدقة العلمية قبل التدريس.", "success");
       $("savedStatus").textContent = "تم إنشاء التجربة. جرّب عناصر التحكم قبل الحفظ.";
     } else status(data.message, "success");
@@ -315,7 +350,7 @@ async function init() {
     sessionStorage.removeItem(DRAFT);
   } catch {}
   if (draft?.current?.html) preview(draft.current, false);
-  else preset("ohm", false);
+  else {try{preview({title:"مختبر الاستكشاف",html:await atlas()},false)}catch{preset("ohm",false)}}
   $("prompt").value = draft?.prompt || "";
   count();
   readLibrary();
