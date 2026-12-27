@@ -21,6 +21,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 public class Lab extends Activity {
     static final int BLUE=0xff174cc7, INK=0xff132843, GREEN=0xff086956, BG=0xfff3f6fc;
     static final String CHAT="ChatGPT", ROUTER="OpenRouter";
+    static final String SHARED="Gemini المشترك";
     static final String SITE="https://smart-teacher-lab.dr-m-askar.workers.dev/";
     SharedPreferences prefs;
     final Studio history=new Studio();
@@ -73,7 +74,7 @@ public class Lab extends Activity {
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
         prefs=getSharedPreferences("private",MODE_PRIVATE);
-        provider=prefs.getString("active",CHAT);
+        provider=prefs.getString("active",SHARED);
         if(!prefs.contains("host"))prefs.edit().putString("host","urn:uuid:"+UUID.randomUUID()).commit();
         ScrollView scroll=new ScrollView(this);scroll.setFitsSystemWindows(true);scroll.setBackgroundColor(BG);
         scroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -154,8 +155,8 @@ public class Lab extends Activity {
     final Runnable tick=new Runnable(){public void run(){
         if(dead)return;
         long sec=left();
-        boolean linked=prefs.contains(provider);
-        badge.setText(linked?(automatic()?"تلقائي  •  ":"حسابي  •  ")+provider:"تجارب جاهزة  •  اختر حسابك للتوليد");
+        boolean linked=SHARED.equals(provider)||prefs.contains(provider);
+        badge.setText(SHARED.equals(provider)?"حصة المختبر • عبر Cloudflare":linked?(automatic()?"تلقائي  •  ":"حسابي  •  ")+provider:"تجارب جاهزة  •  اختر حسابك للتوليد");
         generate.setText(working?"جارٍ تنفيذ الطلب…":linked?"إنشاء عبر "+provider:"ربط حساب للتوليد");
         generate.setEnabled(!working&&sec==0);generate.setAlpha(generate.isEnabled()?1f:.58f);
         accounts.setText(flow!=null?"إلغاء انتظار تسجيل الدخول":"حساباتي");
@@ -194,7 +195,7 @@ public class Lab extends Activity {
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,secret(),new GCMParameterSpec(128,Accounts.decode(parts[0])));
         c.updateAAD(id.getBytes(UTF_8));return new JSONObject(new String(c.doFinal(Accounts.decode(parts[1])),UTF_8));
     }
-    static final String[] IDS={ROUTER,Accounts.GROQ,Accounts.CF,CHAT,Accounts.GEM};
+    static final String[] IDS={ROUTER,Accounts.GROQ,Accounts.CF,CHAT,Accounts.GEM,SHARED};
     static final String GROQ_KEYS="https://console.groq.com/keys",CF_KEYS="https://dash.cloudflare.com/profile/api-tokens";
     boolean automatic(){return prefs.getBoolean("auto",false);}
     List<String> linked(){
@@ -210,6 +211,7 @@ public class Lab extends Activity {
         labels[0]=automatic()?"✓  اختيار تلقائي  •  إيقاف":"تفعيل الاختيار التلقائي";
         for(int i=0;i<IDS.length;i++){
             String id=IDS[i];
+            if(SHARED.equals(id)){labels[i+1]=id+" • افتراضي";continue;}
             labels[i+1]=id+(prefs.contains(id)?(provider.equals(id)?"  •  مستخدم الآن":"  •  مرتبط"):
                 i==0?"  •  دخول عبر Google":i==3?"  •  ربط تجريبي":i==4?"  •  Flash 3.8 بمفتاحك":i==1?"  •  مفتاح شخصي":"  •  رمز ومعرّف");
         }
@@ -224,6 +226,10 @@ public class Lab extends Activity {
         }).show();
     }
     void manage(String id){
+        if(SHARED.equals(id)){
+            prefs.edit().putBoolean("auto",false).apply();select(id);
+            notice("المشترك يرسل الطلب عبر خادم المختبر إلى Gemini. لا تُدخل بيانات شخصية.");return;
+        }
         boolean chat=id.equals(CHAT),linked=prefs.contains(id),direct=id.equals(Accounts.GEM)||id.equals(Accounts.GROQ)||id.equals(Accounts.CF);
         if(direct&&!linked){setup(id);return;}
         AlertDialog.Builder a=new AlertDialog.Builder(this).setTitle(id);
@@ -246,7 +252,7 @@ public class Lab extends Activity {
                     prefs.edit().remove(id).commit();
                     String msg=revoked?"تم فصل الحساب.":"تم الفصل محلياً. ألغِ التفويض أيضاً من إعدادات "+id;
                     ui(()->{
-                        if(id.equals(provider))select(Accounts.next(id,linked()));
+                        if(id.equals(provider))select(linked().isEmpty()?SHARED:Accounts.next(id,linked()));
                         if(linked().size()<2)prefs.edit().putBoolean("auto",false).apply();
                         notice(msg);
                     });
@@ -315,12 +321,43 @@ public class Lab extends Activity {
             }
         });
     }
+    String shared(String instructions,String input)throws Exception{
+        String session=prefs.getString("mobileSession","");
+        if(session.isEmpty()){
+            java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(SITE+"api/health").openConnection();
+            c.setInstanceFollowRedirects(false);c.setConnectTimeout(12000);c.setReadTimeout(12000);c.setUseCaches(false);
+            try{
+                if(c.getResponseCode()!=200)throw new Accounts.Notice("تعذر بدء جلسة المختبر.");
+                if(!new JSONObject(Accounts.read(c.getInputStream())).optBoolean("mobileGemini"))
+                    throw new Accounts.Notice("المشترك غير مفعّل. اختر Gemini بمفتاحك أو OpenRouter من حساباتي.");
+                String cookie=c.getHeaderField("Set-Cookie");
+                if(cookie==null)throw new Accounts.Notice("لم تصل جلسة المختبر.");
+                session=cookie.split(";",2)[0];
+                Accounts.require(session.matches("__Host-lab-id=[0-9a-f]{64}"));
+                prefs.edit().putString("mobileSession",session).apply();
+            }finally{c.disconnect();}
+        }
+        java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(SITE+"api/mobile").openConnection();
+        c.setInstanceFollowRedirects(false);c.setConnectTimeout(12000);c.setReadTimeout(60000);
+        c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Cookie",session);
+        c.setRequestProperty("Origin",SITE.substring(0,SITE.length()-1));
+        c.setRequestProperty("Content-Type","application/json");
+        try{
+            byte[] data=new JSONObject().put("input",input).put("instructions",instructions).toString().getBytes(UTF_8);
+            c.setFixedLengthStreamingMode(data.length);
+            try(OutputStream out=c.getOutputStream()){out.write(data);}
+            int code=c.getResponseCode();
+            if(code==428)prefs.edit().remove("mobileSession").apply();
+            if(code!=200)throw new Accounts.Notice(code==429?"انتظر انتهاء المهلة أو تجدّد الحصة المشتركة.":"تعذّر استخدام المشترك. يمكنك اختيار حسابك الشخصي.");
+            return new JSONObject(Accounts.read(c.getInputStream())).getString("text");
+        }finally{c.disconnect();}
+    }
     void create(){request(null,null,null);}
     void request(String previous,String change,String name){
         boolean editing=previous!=null;
         if(working||left()>0)return;
         String id=provider,idea=editing?change:prompt.getText().toString().trim();
-        if(!prefs.contains(id)){choose();return;}
+        if(!SHARED.equals(id)&&!prefs.contains(id)){choose();return;}
         if((!editing&&idea.length()<4)||idea.length()>3500){notice("اكتب وصفاً بين 4 و3500 حرف.");return;}
         boolean quiz=!editing&&game.isChecked();
         int grade=stage.getSelectedItemPosition();
@@ -331,12 +368,12 @@ public class Lab extends Activity {
         prefs.edit().putInt("grade",grade).putLong("next",System.currentTimeMillis()+60000).commit();
         job("جارٍ إنشاء التجربة عبر "+modelName+"…",()->{
             try {
-            JSONObject t=token(id);
+            JSONObject t=SHARED.equals(id)?null:token(id);
             if(id.equals(CHAT)&&t.getLong("expiry")<System.currentTimeMillis()+90000){
                 t=api.refresh(t);saveToken(id,t);
             }
             String input=editing?"التعديل المطلوب من المعلم\n"+change+"\nالصفحة السابقة\n"+previous:idea;
-            String raw=api.generate(t,instructions,input,pick);
+            String raw=SHARED.equals(id)?shared(instructions,input):api.generate(t,instructions,input,pick);
             String fragment=quiz?Lesson.game(raw,asset("game.txt")):raw;
 
             String doc=wrap(fragment);
@@ -356,7 +393,7 @@ public class Lab extends Activity {
     }
     static String wrap(String raw)throws Exception{return Studio.page(raw);}
     void revise(Dialog preview,String doc,String name){
-        if(!prefs.contains(provider)){preview.dismiss();notice("اربط حساباً ثم افتح آخر تجربة لتعديلها.");choose();return;}
+        if(!SHARED.equals(provider)&&!prefs.contains(provider)){preview.dismiss();notice("اربط حساباً ثم افتح آخر تجربة لتعديلها.");choose();return;}
         EditText text=new EditText(this);text.setMinLines(2);text.setMaxLines(5);
         text.setHint("مثلاً أضف رسماً بيانياً حيّاً وتحدياً أصعب");
         AlertDialog edit=new AlertDialog.Builder(this).setTitle("تعديل التجربة")
