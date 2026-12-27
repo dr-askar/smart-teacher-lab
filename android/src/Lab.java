@@ -23,6 +23,7 @@ public class Lab extends Activity {
     static final String CHAT="ChatGPT", ROUTER="OpenRouter";
     static final String SITE="https://smart-teacher-lab.dr-m-askar.workers.dev/";
     SharedPreferences prefs;
+    final Studio history=new Studio();
     Accounts api=new Accounts();
     TextView badge,status,clock;
     EditText prompt;
@@ -98,11 +99,22 @@ public class Lab extends Activity {
         LinearLayout r=row();button(r,"تجاربي",GREEN,this::library);button(r,"عرض آخر تجربة",Color.WHITE,()->{
             if(document!=null)preview();else if(prefs.contains("last"))load(prefs.getString("last",""));else toast("لم تحفظ تجربة بعد");
         });
+        button(root,"أفكار دروس قابلة للتعديل",Color.WHITE,()->{
+            String[] names={"انكسار الضوء","تحدّي الدارات","رحلة قطرة ماء","سوق الكسور","محكمة النحو"};
+            String[] ideas={
+                "محاكاة لانكسار الضوء من الماء إلى الهواء. ارسم الشعاع والعمود وزاويتي السقوط والانكسار. اسمح بسحب الشعاع وأظهر الزاوية الحرجة والانعكاس الكلي عند تجاوزها وفق قانون سنيل.",
+                "لعبة مهندس الدارات. في كل مرحلة يختار الطالب مقاومات على التوالي أو التوازي للوصول إلى تيار مستهدف. اعرض مخطط الدارة وفسّر أخطاء الحساب.",
+                "مشهد لوادٍ وبحر وسحب. يتنبأ الطالب بأثر الحرارة والرياح على التبخر والتكاثف والهطول ثم يقارن حالتين. وضح تبسيطات النموذج.",
+                "لعبة سوق الكسور. حضّر طلبات الزبائن بتقسيم أرغفة متساوية إلى أجزاء وسحبها إلى الميزان. اقبل الكسور المتكافئة وفسّرها بصرياً.",
+                "محكمة نحوية. اختر علامة الإعراب للشاهد في كل جملة ثم اكشف الدليل من السياق، وانتقل من المفرد إلى المثنى والجمع."};
+            new AlertDialog.Builder(this).setTitle("اختر فكرة ثم عدّل الوصف").setItems(names,(d,i)->{prompt.setText(ideas[i]);game.setChecked(false);prompt.requestFocus();}).show();
+        });
         label("جرّب الآن دون اتصال",16,INK);
         r=row();button(r,"قانون أوم",Color.WHITE,()->example("ohm","قانون أوم"));
         button(r,"مقياس pH",Color.WHITE,()->example("ph","مقياس pH"));
         button(r,"المنطق",Color.WHITE,()->example("logic","البوابات المنطقية"));
 
+        button(root,"مختبر القطع المكافئ  •  تحدّي إصابة الهدف",Color.WHITE,()->example("curve","مختبر القطع المكافئ"));
         button(root,"فتح الموقع  •  حصة الضيوف المشتركة",Color.WHITE,()->open(SITE));
         label("تصميم المهندس مؤيد ظفر الله عسكر\nصدقة جارية لروح المرحوم الأستاذ المربي ظفر الله محمد عسكر",13,0xff536881).setGravity(Gravity.CENTER);
         try{design=asset("prompt.txt");}catch(Exception e){design="Create a self-contained Arabic interactive HTML teaching simulation.";}
@@ -123,12 +135,12 @@ public class Lab extends Activity {
         new AlertDialog.Builder(this).setTitle("معاينة الكود المشارَك؟")
             .setMessage("شغّل فقط كوداً من مصدر تثق به. ستفتح التجربة محلياً دون اتصال بالشبكة.")
             .setNegativeButton("إلغاء",null).setPositiveButton("معاينة",(d,i)->{
-                try{document=wrap(source);title="تجربة مشارَكة";preview();}
+                try{document=wrap(source);history.clear();title="تجربة مشارَكة";preview();}
                 catch(Exception e){toast("لم يصل كود كامل. انسخ HTML والصقه يدوياً.");}
             }).show();
     }
     String asset(String file)throws Exception{return Accounts.read(getAssets().open(file));}
-    void example(String file,String name){try{document=asset(file+".html");title=name;preview();}catch(Exception e){toast("تعذر فتح المثال");}}
+    void example(String file,String name){try{document=asset(file+".html");history.clear();title=name;notice("مثال محلي جاهز • "+name);preview();}catch(Exception e){toast("تعذر فتح المثال");}}
     void open(String url){
         try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));}
         catch(Exception e){toast("تعذّر فتح المتصفح");}
@@ -182,7 +194,7 @@ public class Lab extends Activity {
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,secret(),new GCMParameterSpec(128,Accounts.decode(parts[0])));
         c.updateAAD(id.getBytes(UTF_8));return new JSONObject(new String(c.doFinal(Accounts.decode(parts[1])),UTF_8));
     }
-    static final String[] IDS={ROUTER,Accounts.GROQ,Accounts.CF,CHAT};
+    static final String[] IDS={ROUTER,Accounts.GROQ,Accounts.CF,CHAT,Accounts.GEM};
     static final String GROQ_KEYS="https://console.groq.com/keys",CF_KEYS="https://dash.cloudflare.com/profile/api-tokens";
     boolean automatic(){return prefs.getBoolean("auto",false);}
     List<String> linked(){
@@ -199,7 +211,7 @@ public class Lab extends Activity {
         for(int i=0;i<IDS.length;i++){
             String id=IDS[i];
             labels[i+1]=id+(prefs.contains(id)?(provider.equals(id)?"  •  مستخدم الآن":"  •  مرتبط"):
-                i==0?"  •  دخول عبر Google":i==3?"  •  ربط تجريبي":i==1?"  •  مفتاح شخصي":"  •  رمز ومعرّف");
+                i==0?"  •  دخول عبر Google":i==3?"  •  ربط تجريبي":i==4?"  •  Flash 3.8 بمفتاحك":i==1?"  •  مفتاح شخصي":"  •  رمز ومعرّف");
         }
         new AlertDialog.Builder(this).setTitle("حساباتي").setItems(labels,(d,i)->{
             if(i!=0){manage(IDS[i-1]);return;}
@@ -212,7 +224,7 @@ public class Lab extends Activity {
         }).show();
     }
     void manage(String id){
-        boolean chat=id.equals(CHAT),linked=prefs.contains(id),direct=id.equals(Accounts.GROQ)||id.equals(Accounts.CF);
+        boolean chat=id.equals(CHAT),linked=prefs.contains(id),direct=id.equals(Accounts.GEM)||id.equals(Accounts.GROQ)||id.equals(Accounts.CF);
         if(direct&&!linked){setup(id);return;}
         AlertDialog.Builder a=new AlertDialog.Builder(this).setTitle(id);
         if(!linked){
@@ -244,6 +256,7 @@ public class Lab extends Activity {
         a.show();
     }
     String verified(String id){
+        if(Accounts.GEM.equals(id))return "تعرّف Google على المفتاح والنموذج. تتأكد الحصة عند أول توليد.";
         return id.equals(Accounts.CF)?"رمز Cloudflare نشط. يتأكد المعرّف وصلاحية التوليد عند أول طلب.":"تم التحقق من مفتاح Groq ووجود النموذج. لم تُرسل تجربة.";
     }
     EditText field(LinearLayout box,String hint,boolean secret){
@@ -255,19 +268,20 @@ public class Lab extends Activity {
         add(box,e);return e;
     }
     void setup(String id){
-        boolean cf=id.equals(Accounts.CF);
+        boolean cf=id.equals(Accounts.CF),gem=id.equals(Accounts.GEM);
         ScrollView scroll=new ScrollView(this);
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         box.setPadding(dp(18),0,dp(18),dp(10));scroll.addView(box);
         TextView help=new TextView(this);help.setTextColor(INK);help.setTextSize(15);
-        help.setText(cf?"من لوحة Cloudflare انسخ Account ID ثم أنشئ User API Token مخصصاً لحسابك بصلاحيات Workers AI فقط (Read وEdit). لا تستخدم Global API Key.":"أنشئ مفتاحاً شخصياً في GroqCloud. اختر GPT-OSS أو Muse إذا كان متاحاً في خطتك المجانية.");
+        help.setText(gem?"أنشئ مفتاحاً لمشروع مجاني في Google AI Studio. اختر مشروعاً بلا فوترة. يُرسل الوصف والتعديلات إلى Google، فتجنّب بيانات الطلاب.":cf?"من لوحة Cloudflare انسخ Account ID ثم أنشئ User API Token مخصصاً لحسابك بصلاحيات Workers AI فقط (Read وEdit). لا تستخدم Global API Key.":"أنشئ مفتاحاً شخصياً في GroqCloud. اختر GPT-OSS أو Muse إذا كان متاحاً في خطتك المجانية.");
         add(box,help);
-        button(box,cf?"فتح صفحة الرموز":"إنشاء مفتاح Groq",BLUE,()->open(cf?CF_KEYS:GROQ_KEYS));
+        if(gem)button(box,"فتح Google AI Studio",BLUE,()->open("https://aistudio.google.com/apikey"));
+        else button(box,cf?"فتح صفحة الرموز":"إنشاء مفتاح Groq",BLUE,()->open(cf?CF_KEYS:GROQ_KEYS));
         if(cf)button(box,"لوحة الحساب",GREEN,()->open("https://dash.cloudflare.com/"));
         EditText accountId=cf?field(box,"Account ID",false):null;
-        EditText key=field(box,cf?"User API Token":"Groq API Key",true);
+        EditText key=field(box,gem?"Gemini API Key":cf?"User API Token":"Groq API Key",true);
         Spinner models=new Spinner(this);
-        if(!cf){
+        if(!cf&&!gem){
             models.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"GPT-OSS 120B","Muse Spark Open"}));
             add(box,models);
         }
@@ -281,7 +295,7 @@ public class Lab extends Activity {
         a.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(!free.isChecked()){toast("تأكد من الخطة المجانية أولاً.");return;}
             String secret=key.getText().toString().trim(),account=cf?accountId.getText().toString().trim():"";
-            String model=models.getSelectedItemPosition()==1?Accounts.MUSE:Accounts.GPT;
+            String model=gem?Accounts.FLASH:models.getSelectedItemPosition()==1?Accounts.MUSE:Accounts.GPT;
             if(secret.isEmpty()||(cf&&!account.matches("[a-fA-F0-9]{32}"))){toast("راجع بيانات الربط");return;}
             key.setText("");a.dismiss();
             job("جارٍ فحص "+id+"…",()->{
@@ -301,17 +315,19 @@ public class Lab extends Activity {
             }
         });
     }
-    void create(){
+    void create(){request(null,null,null);}
+    void request(String previous,String change,String name){
+        boolean editing=previous!=null;
         if(working||left()>0)return;
-        String id=provider,idea=prompt.getText().toString().trim();
+        String id=provider,idea=editing?change:prompt.getText().toString().trim();
         if(!prefs.contains(id)){choose();return;}
-        if(idea.length()<12||idea.length()>3500){notice("اكتب وصفاً بين 12 و3500 حرف.");return;}
-        boolean quiz=game.isChecked();
+        if((!editing&&idea.length()<4)||idea.length()>3500){notice("اكتب وصفاً بين 4 و3500 حرف.");return;}
+        boolean quiz=!editing&&game.isChecked();
         int grade=stage.getSelectedItemPosition();
         int pick=pickModel();
         boolean router=id.equals(ROUTER);
-        String modelName=router?Lesson.FREE[pick]:id;
-        String instructions=(quiz?Lesson.GAME:design)+Lesson.brief(idea,grade,quiz);
+        String modelName=router?Lesson.FREE[pick]:id.equals(Accounts.GEM)?Accounts.FLASH:id;
+        String instructions=(quiz?Lesson.GAME:design)+Lesson.brief(idea,grade,quiz)+(editing?Studio.EDIT:"");
         prefs.edit().putInt("grade",grade).putLong("next",System.currentTimeMillis()+60000).commit();
         job("جارٍ إنشاء التجربة عبر "+modelName+"…",()->{
             try {
@@ -319,12 +335,13 @@ public class Lab extends Activity {
             if(id.equals(CHAT)&&t.getLong("expiry")<System.currentTimeMillis()+90000){
                 t=api.refresh(t);saveToken(id,t);
             }
-            String raw=api.generate(t,instructions,idea,pick);
+            String input=editing?"التعديل المطلوب من المعلم\n"+change+"\nالصفحة السابقة\n"+previous:idea;
+            String raw=api.generate(t,instructions,input,pick);
             String fragment=quiz?Lesson.game(raw,asset("game.txt")):raw;
-            Lesson.validate(fragment);
+
             String doc=wrap(fragment);
             if(router)rank(pick,1);
-            ui(()->{pendingRating=router?pick:-1;document=doc;title=idea.substring(0,Math.min(50,idea.length()));notice("تم التوليد عبر "+modelName+". راجع التجربة قبل التدريس.");preview();});
+            ui(()->{if(editing)history.changed(previous);else history.clear();pendingRating=router?pick:-1;document=doc;title=editing?name:idea.substring(0,Math.min(50,idea.length()));notice("تم التوليد عبر "+modelName+". راجع التجربة قبل التدريس.");preview();});
             }catch(Exception e){
                 if(router)rank(pick,-2);
                 if(!automatic()||linked().size()<2){
@@ -337,13 +354,27 @@ public class Lab extends Activity {
             }
         });
     }
-    static String wrap(String raw)throws Exception{
-        if(raw.length()>120000)throw new Accounts.Notice("التجربة كبيرة جداً.");
-        String html=raw.trim().replaceFirst("(?is)^.*?\\x60{3}(?:html)?\\s*","").replaceFirst("(?s)\\x60{3}.*$","");
-        String low=html.toLowerCase(Locale.ROOT);
-        if(!low.contains("</script>")||!low.matches("(?s).*<(input|button|select|canvas)\\b.*")||
-            low.matches("(?s).*<(iframe|embed|object|base|form|link)\\b.*"))throw new Accounts.Notice("الكود غير مكتمل أو يحتاج موارد خارجية.");
-        return "<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'\"><style>body{font:16px sans-serif}*{box-sizing:border-box}</style>"+html+"</html>";
+    static String wrap(String raw)throws Exception{return Studio.page(raw);}
+    void revise(Dialog preview,String doc,String name){
+        if(!prefs.contains(provider)){preview.dismiss();notice("اربط حساباً ثم افتح آخر تجربة لتعديلها.");choose();return;}
+        EditText text=new EditText(this);text.setMinLines(2);text.setMaxLines(5);
+        text.setHint("مثلاً أضف رسماً بيانياً حيّاً وتحدياً أصعب");
+        AlertDialog edit=new AlertDialog.Builder(this).setTitle("تعديل التجربة")
+            .setMessage("سيُرسل كود التجربة كاملاً مع تعديلك إلى "+provider+". تبقى النسخة السابقة متاحة للتراجع.")
+            .setView(text).setPositiveButton("تطبيق",null).setNegativeButton("إلغاء",null).show();
+        Button send=edit.getButton(AlertDialog.BUTTON_POSITIVE);
+        Runnable timer=new Runnable(){public void run(){
+            if(!edit.isShowing())return;
+            long seconds=left();send.setEnabled(seconds==0&&!working);
+            send.setText(seconds>0?"انتظر "+seconds+" ث":"تطبيق");
+            handler.postDelayed(this,500);
+        }};timer.run();
+        send.setOnClickListener(v->{
+            String change=text.getText().toString().trim();
+            if(change.isEmpty()||change.length()>3500){toast("اكتب التعديل في 3500 حرف كحد أقصى");return;}
+            if(working||left()>0)return;
+            edit.dismiss();preview.dismiss();request(doc,change,name);
+        });
     }
     void preview(){
         Dialog dialog=new Dialog(this,android.R.style.Theme_Material_Light_NoActionBar);
@@ -378,7 +409,27 @@ public class Lab extends Activity {
             });
             rate.setTextSize(13);
         }
+        LinearLayout tools=new LinearLayout(this);add(box,tools);
+        button(tools,"تعديل",BLUE,()->revise(dialog,doc,name));
+        button(tools,"تراجع",Color.WHITE,()->{dialog.dismiss();document=history.move(doc,true);preview();}).setEnabled(!history.past.isEmpty());
+        button(tools,"إعادة",Color.WHITE,()->{dialog.dismiss();document=history.move(doc,false);preview();}).setEnabled(!history.future.isEmpty());
         WebView w=new WebView(this);
+        Button exit=button(box,"إنهاء العرض",Color.WHITE,()->{
+            bar.setVisibility(View.VISIBLE);tools.setVisibility(View.VISIBLE);
+            if(box.getChildAt(1)!=tools&&box.getTag()==null)box.getChildAt(1).setVisibility(View.VISIBLE);
+            box.getChildAt(box.getChildCount()-2).setVisibility(View.GONE);
+        });
+        exit.setVisibility(View.GONE);
+        button(tools,"عرض",GREEN,()->{
+            exit.setVisibility(View.VISIBLE);
+            bar.setVisibility(View.GONE);tools.setVisibility(View.GONE);
+            if(box.getChildAt(1)!=tools)box.getChildAt(1).setVisibility(View.GONE);
+        });
+        dialog.setOnKeyListener((d,key,event)->{
+            if(key!=KeyEvent.KEYCODE_BACK||tools.getVisibility()!=View.GONE)return false;
+            if(event.getAction()==KeyEvent.ACTION_UP)exit.performClick();
+            return true;
+        });
         WebSettings s=w.getSettings();s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setBlockNetworkLoads(true);
         s.setJavaScriptEnabled(true);s.setDomStorageEnabled(false);s.setSupportMultipleWindows(false);
         w.setWebViewClient(new WebViewClient(){
@@ -403,7 +454,7 @@ public class Lab extends Activity {
         new AlertDialog.Builder(this).setTitle("تجاربي").setItems(names.toArray(new String[0]),(d,i)->load(files.get(i))).show();
     }
     void load(String file){
-        try{document=Accounts.read(openFileInput(file));title=prefs.getString(file,"تجربة");preview();}
+        try{document=Accounts.read(openFileInput(file));history.clear();title=prefs.getString(file,"تجربة");preview();}
         catch(Exception e){toast("تعذّر فتح التجربة");}
     }
 }

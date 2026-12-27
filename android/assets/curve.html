@@ -1,0 +1,51 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5fb;color:#102643;font:16px/1.5 system-ui}main{max-width:680px;margin:auto;padding:14px}
+h1{font-size:21px;margin:0}header,label,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}header b{color:#076b60}
+section{margin:12px 0;background:white;box-shadow:0 3px 12px #1630640c;border-radius:20px;padding:12px}
+svg{display:block;width:100%;max-height:42vh}#formula{font-size:20px;text-align:center;color:#2354c4}
+input{accent-color:#245ad1;height:44px;width:70%;direction:ltr}output{min-width:45px;text-align:center;background:#edf4ff;border-radius:8px}
+button{color:white;background:#2253c9;border:none;border-radius:12px;font:inherit;padding:10px 15px;min-height:44px}
+#reset{color:#334b75;background:#e4ecfa}p{margin:5px 0}#status{color:#076b60;font-weight:bold}
+</style><main><header><h1>مختبر القطع المكافئ</h1><b id="level"></b></header>
+<p id="goal"></p>
+<section><div dir="ltr" id="formula"></div>
+<svg viewBox="-180 -150 360 300" role="img" aria-label="منحنى أزرق وهدف برتقالي ورأس أخضر">
+<defs><pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M30 0H0V30" stroke="#d7e3f7" fill="none"/></pattern></defs>
+<rect x="-180" y="-150" width="360" height="300" fill="url(#grid)"/>
+<path d="M-180 0H180 M0 -150V150" stroke="#798ba9"/>
+<g fill="#4a6486" font-size="12" direction="ltr"><text x="116" y="15">4</text><text x="-128" y="15">−4</text><text x="5" y="-116">4</text><text x="5" y="124">−4</text><text x="167" y="-6">x</text><text x="6" y="-137">y</text></g>
+<circle id="target" r="11" fill="#ffb34255" stroke="#dd6b00" stroke-width="2"/>
+<path id="curve" stroke="#245ad1" stroke-width="3" fill="none"/><circle id="vertex" r="5" fill="#028875"/></svg>
+<label>a<input id="a" type="range" min="-3" max="3" value="1"><output></output></label>
+<label>h<input id="h" type="range" min="-4" max="4" value="0"><output></output></label>
+<label>k<input id="k" type="range" min="-3" max="3" value="0"><output></output></label></section>
+<p id="status" role="status"></p><footer><button id="next">تحقّق</button><button id="reset">إعادة الضبط</button></footer></main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id), sliders=[...document.querySelectorAll('input')], levels=[[2,1,1],[-2,2,-1],[1,-2,2]];
+let n=0,done=false;
+function draw(){
+ const [a,h,k]=sliders.map(s=>{s.nextElementSibling.textContent=s.value;return Number(s.value)}),[x,y,t]=levels[n];
+ $('level').textContent='المرحلة '+(n+1)+' / 3';
+ $('goal').textContent='انقل الرأس الأخضر إلى الهدف البرتقالي واجعل المنحنى '+(t<0?'مفتوحاً للأسفل':t===2?'مفتوحاً للأعلى مع a = 2':'مفتوحاً للأعلى')+'.';
+ $('formula').textContent='y = '+a+' (x '+(h<0?'+ ':'− ')+Math.abs(h)+')² '+(k<0?'− ':'+ ')+Math.abs(k);
+ function point(id,u,v){$(id).setAttribute('cx',30*u);$(id).setAttribute('cy',-30*v)}
+ point('vertex',h,k);point('target',x,y);$('vertex').style.display=a?'':'none';
+ let path='';for(let j=-180;j<=180;j++)path+=(j===-180?'M':'L')+j+' '+(-30*(a*(j/30-h)**2+k));
+ $('curve').setAttribute('d',path);
+ $('status').textContent=a?'الرأس عند x = '+h+' و y = '+k:'عند a = 0 يصبح الرسم خطاً أفقياً بلا رأس.';
+ done=false;$('next').textContent='تحقّق';
+}
+sliders.forEach(s=>s.oninput=draw);
+$('next').onclick=()=>{
+ if(done){n=(n+1)%3;draw();return}
+ const [a,h,k]=sliders.map(s=>+s.value),[x,y,t]=levels[n];
+ if(!a||h!==x||k!==y||a*t<0||(t===2&&a!==2)){
+ $('status').textContent=h!==x?'حرّك h أفقياً نحو '+x:k!==y?'عدّل k عمودياً نحو '+y:'راجع إشارة a ومقدارها. كلما زاد مقدارها ضاق المنحنى.';return}
+ done=true;$('status').textContent='أحسنت! h و k يحددان الرأس، و a تتحكم بالاتجاه والاتساع.';
+ $('next').textContent=n===2?'جولة جديدة':'المرحلة التالية';
+};
+$('reset').onclick=()=>{n=0;sliders.forEach(s=>s.value=s.defaultValue);draw()};draw();
+})();
+</script></html>

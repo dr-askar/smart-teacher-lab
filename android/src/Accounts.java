@@ -35,7 +35,8 @@ class Accounts {
         c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(60000);
         c.setUseCaches(false);
         try{
-            if(bearer!=null)c.setRequestProperty("Authorization","Bearer "+bearer);
+            if(url.startsWith(GBASE))c.setRequestProperty("x-goog-api-key",bearer);
+            else if(bearer!=null)c.setRequestProperty("Authorization","Bearer "+bearer);
             if(body!=null){
                 c.setDoOutput(true);c.setRequestMethod("POST");
                 c.setRequestProperty("Content-Type",body.startsWith("{")?"application/json":"application/x-www-form-urlencoded");
@@ -181,10 +182,34 @@ class Accounts {
         if(!id.matches("[0-9a-fA-F]{32}"))throw new Notice("تحقق من معرّف حساب Cloudflare. يتألف من 32 خانة.");
         return id;
     }
+    static final String GEM="Gemini",FLASH="gemini-3.8-flash",GBASE="https://generativelanguage.googleapis.com/v1beta/";
+    String gemini(JSONObject t,String instructions,String idea)throws Exception{
+        JSONObject req=new JSONObject().put("model",FLASH).put("input",idea)
+            .put("system_instruction",instructions).put("store",false);
+        JSONObject data=new JSONObject(call(GBASE+"interactions",t.getString("secret"),req.toString(),false));
+        if(!"completed".equals(data.optString("status","completed")))
+            throw new Notice("لم يكتمل رد Gemini. لم تُرسل محاولة إضافية.");
+        JSONArray steps=data.optJSONArray("steps");
+        StringBuilder text=new StringBuilder();
+        for(int i=0;steps!=null&&i<steps.length();i++){
+            JSONObject step=steps.getJSONObject(i);
+            if(!"model_output".equals(step.optString("type")))continue;
+            JSONArray parts=step.getJSONArray("content");
+            for(int j=0;j<parts.length();j++){
+                JSONObject part=parts.getJSONObject(j);
+                if("text".equals(part.optString("type")))text.append(part.optString("text"));
+            }
+        }
+        if(text.length()==0)throw new Notice("لم يصل نص من Gemini. تحقق من وصف الدرس وحصة الحساب.");
+        return text.toString();
+    }
     void check(JSONObject t)throws Exception{
         String key=t.optString("secret");
         if(!key.matches("[!-~]{16,512}"))throw new Notice("تحقق من الرمز الشخصي وأزل أي فراغات.");
-        if(CF.equals(t.optString("service"))){
+        if(GEM.equals(t.optString("service"))){
+            JSONObject info=new JSONObject(call(GBASE+"models/"+FLASH,key,null,false));
+            if(!("models/"+FLASH).equals(info.optString("name")))throw new Notice("النموذج غير متاح لهذا المفتاح.");
+        }else if(CF.equals(t.optString("service"))){
             account(t);
             JSONObject r=new JSONObject(call(CF_BASE+"/user/tokens/verify",key,null,false));
             if(!r.optBoolean("success")||!"active".equals(r.getJSONObject("result").optString("status")))
@@ -220,6 +245,7 @@ class Accounts {
         return generate(token,instructions,idea,0);
     }
     String generate(JSONObject token,String instructions,String idea,int pick)throws Exception{
+        if(GEM.equals(token.optString("service")))return gemini(token,instructions,idea);
         if(token.has("service"))return direct(token,instructions,idea);
         JSONObject user=new JSONObject().put("role","user").put("content",idea);
         if(token.has("key")){
