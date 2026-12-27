@@ -1,4 +1,4 @@
-import {parseSpec} from "./spec.js";
+import {parseSpec,rules} from "./spec.js";
 import { buildExperiment, INSTRUCTIONS, lessonRequest, standalone } from "./experiment.js";
 import { templates, wrap } from "./templates.js";
 
@@ -250,7 +250,7 @@ $("copy").onclick = async () => {
     $("manualPrompt").focus();
     return;
   }
-  const task = INSTRUCTIONS + "\n\n" + lessonRequest(idea);
+  const task = $("format").value==="spec" ? rules+"\n"+idea : INSTRUCTIONS + "\n\n" + lessonRequest(idea);
   try {
     await navigator.clipboard.writeText(task);
     $("copyStatus").textContent = "تم النسخ. افتح الخدمة التي تفضّلها.";
@@ -261,13 +261,15 @@ $("copy").onclick = async () => {
     $("copyStatus").textContent = "انسخ النص المحدد يدوياً.";
   }
 };
-$("import").onclick = () => {
+$("import").onclick = async () => {
   try {
     const prompt = $("manualPrompt").value.trim();
-    const html = buildExperiment($("pasted").value);
+    const raw=$("pasted").value.trim();
+    const spec=/^(?:\{|```json)/i.test(raw)?parseSpec(raw):null;
+    const html=spec?await atlas(spec):buildExperiment(raw);
     $("manual").close();
     $("pasted").value = "";
-    preview({ title: prompt.slice(0, 65) || "تجربة مستوردة", prompt, html });
+    preview({ title: spec?.title || prompt.slice(0, 65) || "تجربة مستوردة", prompt, html, spec });
     status("تم عرض الكود على جهازك. راجع التجربة واختبرها قبل مشاركتها.", "success");
   } catch (e) { $("importStatus").textContent = e.message; }
 };

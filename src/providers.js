@@ -89,7 +89,7 @@ export async function testConnection(provider) {
 export async function generate(provider, idea, rules=null) {
   const deadline = AbortSignal.timeout(104000);
   const { id } = provider;
-  const model = id === "openrouter" ? await freeModel() : provider.model;
+  const model = id === "openrouter" ? (rules ? "openrouter/free" : await freeModel()) : provider.model;
   const prompt = rules ? idea : lessonRequest(idea);
   const messages = [{ role: "system", content: rules || INSTRUCTIONS }, { role: "user", content: prompt }];
   const headers = { ...auth(provider), "Content-Type": "application/json" };
@@ -101,10 +101,10 @@ export async function generate(provider, idea, rules=null) {
       generationConfig: { maxOutputTokens: rules ? 4096 : 8000, temperature: 0.4 } };
   } else {
     url = (id === "groq" ? GROQ : OR) + "/chat/completions";
-    body = { model, messages, max_tokens: rules ? 4096 : 8000, temperature: 0.4 };
+    body = { model, messages, max_tokens: rules ? 1024 : 8000, temperature: 0.4 };
     if (id === "groq") { delete body.max_tokens; body.max_completion_tokens = rules ? 4096 : 6000; if(model.includes("gpt-oss")) body.reasoning_effort = "low"; }
     if (id === "openrouter") {
-      body.reasoning = { effort: "low", exclude: true };
+      if(!rules)body.reasoning = { effort: "low", exclude: true };
       body.stream = !rules;
       if(rules)body.response_format={type:"json_object"};
       headers["X-Title"] = "Smart Teacher Lab";
