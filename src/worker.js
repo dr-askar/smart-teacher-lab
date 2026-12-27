@@ -5,7 +5,7 @@ import {
 import { generate, keySlots, PREFERRED, ProviderError, sharedProvider, testConnection } from "./providers.js";
 export { TeacherSession } from "./session.js";
 
-const VERSION = "2026-12-23-account-link-v10";
+const VERSION = "lab-inflight-v11";
 const json = (body, status = 200, headers = {}) => Response.json(body, { status, headers: {
   "cache-control": "private, no-store", "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff", ...headers
@@ -72,24 +72,19 @@ async function requestAI(req, env, session, body, kind) {
 
   const slot = await reserve(env, session, link, kind);
   if (slot.changed) return changed();
-  const wait = () => Math.max(0, slot.until - Date.now());
-  if (!slot.allowed) {
-    const waitMs = wait();
-    return json({ error: "لم تمر دقيقة على المحاولة السابقة.", waitMs }, 429,
-      { "retry-after": String(Math.ceil(waitMs / 1000)) });
-  }
+  if (!slot.allowed) return error("هناك طلب قيد التنفيذ. أعد المحاولة عند انتهائه.", 429);
   try {
-    if (kind === "test") return json({ ...await testConnection(provider), waitMs: wait() });
+    if (kind === "test") return json({ ...await testConnection(provider), waitMs: 0 });
     const output = await generate(provider, prompt);
     let html;
     try { html = buildExperiment(output.content); }
     catch (e) { throw new ProviderError(e.message); }
-    return json({ html, model: output.model, provider: output.provider, waitMs: wait() });
+    return json({ html, model: output.model, provider: output.provider, waitMs: 0 });
   } catch (e) {
     const message = e instanceof ProviderError ? e.message :
       ["TimeoutError", "AbortError"].includes(e?.name) ? "انتهت مهلة الاتصال بالمزوّد." : "تعذّر الاتصال بالمزوّد. حاول لاحقاً.";
-    return json({ error: message, waitMs: wait() }, 502);
-  }
+    return json({ error: message, waitMs: 0 }, 502);
+  } finally { await slot.release(); }
 }
 
 async function api(req, env, url) {
@@ -133,7 +128,7 @@ async function mobile(env, session, { input, instructions }) {
     return error("تحقق من حجم التجربة.", 400);
   const slot = await reserve(env, session, null, "generate");
   if (slot.changed) return changed();
-  if (!slot.allowed) return error("انتظر دقيقة بين المحاولات.", 429);
+  if (!slot.allowed) return error("هناك طلب قيد التنفيذ.", 429);
   try {
     const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
       method: "POST", redirect: "manual", signal: AbortSignal.timeout(55000),
@@ -142,6 +137,7 @@ async function mobile(env, session, { input, instructions }) {
         system_instruction: "Create only educational simulations or quizzes. " + instructions })
     });
     if (response.status === 429) return error("نفدت الحصة المشتركة مؤقتاً.", 429);
+    if (response.status === 503) return error("Gemini غير متاح مؤقتاً.", 503);
     if (!response.ok) throw Error();
     const data = await response.json();
     if (data.status !== "completed") throw Error();
@@ -150,4 +146,5 @@ async function mobile(env, session, { input, instructions }) {
     if (!text.trim() || text.includes(env.LAB_GEMINI_KEY)) throw Error();
     return json({ text });
   } catch { return error("تعذّر التوليد عبر الحساب المشترك.", 502); }
+  finally { await slot.release(); }
 }

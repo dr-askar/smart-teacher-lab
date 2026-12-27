@@ -65,6 +65,7 @@ async function checked(response, personal) {
   const code = response.ok ? Number(data?.error?.code) : response.status;
   if (code === 401 || code === 403) throw new ProviderError(personal ?
     "انتهى التفويض أو رُفض. افصل الحساب ثم اربطه مجدداً." : "رفض المزود الاتصال بالمختبر. يمكنك ربط حسابك الخاص.");
+  if (code === 503) throw new ProviderError("المزوّد غير متاح مؤقتاً (503). أعد المحاولة أو غيّر الخدمة.");
   if (code === 429) {
     const daily = /free-models-per-day|daily/i.test(String(data?.error?.message));
     throw new ProviderError(daily ?

@@ -18,13 +18,13 @@ export class TeacherSession extends DurableObject {
     const now = Date.now();
     if (value.flow?.until <= now) delete value.flow;
     if (value.link?.until <= now) delete value.link;
-    for (const key of ["generate", "test"]) if (value[key] <= now) delete value[key];
+    for (const key of ["active"]) if (value[key] <= now) delete value[key];
     return value;
   }
 
   async #save(value) {
     const storage = this.ctx.storage;
-    const expiry = [value.flow?.until, value.link?.until, value.generate, value.test].filter(Boolean);
+    const expiry = [value.flow?.until, value.link?.until, value.active].filter(Boolean);
     if (!expiry.length) {
       storage.kv.delete("session");
       await storage.deleteAlarm();
@@ -71,14 +71,14 @@ export class TeacherSession extends DurableObject {
     const s = this.#read();
     delete s.flow;
     delete s.link;
-    await this.#save(s); // Keep the existing cooldown when switching accounts.
+    await this.#save(s);
   }
 
   async reserve(kind, revision) {
     const s = this.#read();
     if ((s.link?.revision || null) !== revision) return { changed: true };
     if (s[kind]) return { allowed: false, until: s[kind] };
-    s[kind] = Date.now() + MINUTE;
+    s[kind] = Date.now() + 120000; // Crash recovery only. Released in finally.
     await this.#save(s);
     return { allowed: true, until: s[kind] };
   }
@@ -86,7 +86,7 @@ export class TeacherSession extends DurableObject {
   async align(kind, original, until) {
     const s = this.#read();
     if (s[kind] !== original) return;
-    // A denied cross-device attempt must never restart the minute.
+
     s[kind] = until;
     await this.#save(s);
   }
@@ -186,17 +186,27 @@ function account(env, link) {
   return link?.owner ? env.TEACHERS.getByName("account:" + link.owner) : null;
 }
 
-export async function remaining(env, state) {
-  const other = await account(env, state.link)?.snapshot();
-  const left = key => Math.max(0, Math.max(state[key] || 0, other?.[key] || 0) - Date.now());
-  return { waitMs: left("generate"), testWaitMs: left("test") };
+export async function remaining() {
+  return { waitMs: 0, testWaitMs: 0 };
 }
 
-export async function reserve(env, session, link, kind) {
-  const local = await session.reserve(kind, link?.revision || null);
-  const user = account(env, link);
-  if (!local.allowed || !user) return local;
-  const shared = await user.reserve(kind, null);
-  if (shared.until !== local.until) await session.align(kind, local.until, shared.until);
-  return shared;
+export async function reserve(env, session, link) {
+  const local = await session.reserve("active", link?.revision || null);
+  if (!local.allowed) return local;
+  const releaseLocal = () => session.align("active", local.until, 0);
+  try {
+    const user = account(env, link);
+    if (!user) return { allowed: true, release: releaseLocal };
+    const shared = await user.reserve("active", null);
+    if (!shared.allowed) {
+      await releaseLocal();
+      return shared;
+    }
+    return { allowed: true, release: () => Promise.all([
+      releaseLocal(), user.align("active", shared.until, 0)
+    ]) };
+  } catch (e) {
+    await releaseLocal();
+    throw e;
+  }
 }

@@ -36,6 +36,7 @@ function fixture(t, { mobile = false, shared = true, error = false, missingOwner
       if (pathname === "/api/v1/models") return Response.json({ data: [] });
       if (pathname === "/api/v1/key") return Response.json({ data: { usage: 12345 } });
       if (pathname === "/api/v1/chat/completions") {
+        await new Promise(resolve => setTimeout(resolve, 50));
         if (error) return Response.json({ error: { message: "free-models-per-day " + mockKey } }, { status: 429 });
         return Response.json({ model: "fixture:free", choices: [{ message: { content: sample } }] });
       }
@@ -108,7 +109,7 @@ test("login works without owner secrets, personal mode is isolated and revocable
   const check = await a.send("test", { mode: "personal" });
   assert.equal(check.status, 200);
   assert.equal(check.data.usage, undefined);
-  assert.equal((await a.send("test", { mode: "personal" })).status, 429);
+  assert.equal((await a.send("test", { mode: "personal" })).status, 200);
   const generated = await a.send("generate", { prompt: idea, mode: "personal" });
   assert.equal(generated.status, 200);
   assert.match(generated.data.html, /Content-Security-Policy/);
@@ -148,14 +149,11 @@ test("same IP, independent guests, atomic double-click and no cooldown on malfor
   const results = await Promise.all([a.send("generate", post), a.send("generate", post), b.send("generate", post)]);
   assert.deepEqual(results.slice(0, 2).map(x => x.status).sort(), [200, 429]);
   assert.equal(results[2].status, 200);
-  const blocked = results.find(x => x.status === 429);
-  assert.ok(blocked.data.waitMs > 55000 && blocked.data.waitMs <= 60000);
-  assert.equal(Number(blocked.headers.get("retry-after")), Math.ceil(blocked.data.waitMs / 1000));
-  assert.ok((await a.send("health")).data.waitMs <= 60000);
+  assert.equal((await a.send("health")).data.waitMs, 0);
   assert.equal(calls.filter(c => c.pathname.endsWith("completions")).length, 2);
 });
 
-test("same OpenRouter user on two devices shares a minute, another user is independent", async t => {
+test("same OpenRouter user on two devices shares an in-flight lock, another user is independent", async t => {
   const { browser, calls } = fixture(t);
   const a = browser(), b = browser(), c = browser();
   await a.link("one");
@@ -164,16 +162,16 @@ test("same OpenRouter user on two devices shares a minute, another user is indep
   const payload = { prompt: idea, mode: "personal" };
   const responses = await Promise.all([a.send("generate", payload), b.send("generate", payload)]);
   assert.deepEqual(responses.map(r => r.status).sort(), [200, 429]);
-  assert.ok((await b.send("health")).data.waitMs > 0);
+  assert.equal((await b.send("health")).data.waitMs,0);
   assert.equal((await c.send("generate", payload)).status, 200);
   await a.send("disconnect", {});
-  assert.equal((await a.send("generate", { prompt: idea })).status, 429);
+  assert.equal((await a.send("generate", { prompt: idea })).status, 200);
   const sent = calls.filter(c => c.pathname.endsWith("completions"));
-  assert.equal(sent.length, 2);
-  assert.ok(sent.every(c => c.auth === "Bearer " + mockKey));
+  assert.equal(sent.length, 3);
+  assert.ok(sent.slice(0,2).every(c => c.auth === "Bearer " + mockKey));
 });
 
-test("provider quota errors consume a minute, no implicit retries or owner fallback", async t => {
+test("provider quota errors release the lock, no implicit retries or owner fallback", async t => {
   const { browser, calls } = fixture(t, { error: true, missingOwner: true });
   const a = browser();
   await a.link("one");
@@ -182,8 +180,8 @@ test("provider quota errors consume a minute, no implicit retries or owner fallb
   const result = await a.send("generate", body);
   assert.equal(result.status, 502);
   assert.match(result.data.error, /اليومية/);
-  assert.equal((await a.send("generate", body)).status, 429);
-  assert.equal(calls.filter(c => c.pathname.endsWith("completions")).length, 1);
+  assert.equal((await a.send("generate", body)).status, 502);
+  assert.equal(calls.filter(c => c.pathname.endsWith("completions")).length, 2);
 });
 
 test("a missing or altered proof cannot use a personal key", async t => {
@@ -211,22 +209,6 @@ test("paid variants and incomplete price records are excluded", () => {
   assert.deepEqual(freeCandidates([{ id, pricing }]), [id]);
 });
 
-test("live clock accepts the next generation only after 60s", { skip: !process.env.LAB_CLOCK_TEST, timeout: 80000 }, async t => {
-  const { browser, calls } = fixture(t);
-  const a = browser();
-  await a.send("health");
-  const post = () => a.send("generate", { prompt: idea });
-  const first = await post();
-  assert.equal(first.status, 200);
-  await new Promise(resolve => setTimeout(resolve, first.data.waitMs - 2000));
-  const denied = await post();
-  assert.equal(denied.status, 429);
-  assert.ok(denied.data.waitMs <= 2200 && denied.data.waitMs > 0);
-  await new Promise(resolve => setTimeout(resolve, denied.data.waitMs + 120));
-  assert.equal((await post()).status, 200);
-  assert.equal(calls.filter(c => c.pathname.endsWith("/completions")).length, 2);
-});
-
 test("Android Gemini uses only the explicitly configured Worker secret", async t => {
   for (const [mobile,error,status] of [[false,false,503],[true,true,502],[true,false,200]]) {
     const f=fixture(t,{mobile,error}), b=f.browser();
@@ -235,7 +217,7 @@ test("Android Gemini uses only the explicitly configured Worker secret", async t
     const r=await b.send("mobile",payload);
     assert.equal(r.status,status);
     if(status===200)assert.equal(r.data.text,sample);
-    if(mobile)assert.equal((await b.send("mobile",payload)).status,429);
-    assert.equal(f.calls.length, mobile?1:0);
+    if(mobile)assert.equal((await b.send("mobile",payload)).status,status);
+    assert.equal(f.calls.length, mobile?2:0);
   }
 });

@@ -3,8 +3,6 @@ import { templates, wrap } from "./templates.js";
 
 const $ = id => document.getElementById(id);
 const LIBRARY = "smartTeacherLibraryV1", DRAFT = "lab:connect-draft";
-const timers = { generate: "smartTeacherNextRequestAt", test: "lab:testAt" };
-const until = { generate: 0, test: 0 };
 let info = null, busy = "", library = [], current = null, healthSequence = 0;
 const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("lab:accounts") : null;
 
@@ -42,30 +40,14 @@ function preset(name, move = true) {
 document.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => preset(b.dataset.preset));
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
 
-function loadTimers() {
-  for (const kind of Object.keys(timers)) {
-    try {
-      const value = Number(localStorage.getItem(timers[kind]) || 0);
-      until[kind] = value <= Date.now() + 61000 ? value : 0;
-    } catch { /* The in-memory clock and server guard remain available. */ }
-  }
-  controls();
-}
-function setTimer(kind, ms) {
-  until[kind] = ms > 0 ? Date.now() + ms : 0;
-  try { localStorage.setItem(timers[kind], String(until[kind])); } catch {}
-  controls();
-}
-const seconds = kind => Math.max(0, Math.ceil((until[kind] - Date.now()) / 1000));
 function controls() {
-  const left = seconds("generate"), check = seconds("test");
   const unavailable = !info?.configured || !!busy;
-  $("generate").disabled = unavailable || left > 0;
-  $("test").disabled = unavailable || check > 0;
+  $("generate").disabled = unavailable;
+  $("test").disabled = unavailable;
   $("generateText").textContent = busy === "generate" ? "جارٍ إنشاء التجربة…" : "إنشاء التجربة";
-  $("test").textContent = busy === "test" ? "جارٍ الفحص…" : check ? "فحص بعد " + check + " ث" : "اختبار الاتصال";
-  $("cooldown").textContent = left ? "التوليد التالي بعد " + left + " ثانية" :
-    busy === "generate" ? "بانتظار النتيجة…" : "محاولة توليد واحدة كل دقيقة";
+  $("test").textContent = busy === "test" ? "جارٍ الفحص…" : "اختبار الاتصال";
+  $("cooldown").textContent =
+    busy === "generate" ? "بانتظار النتيجة…" : "جاهز للطلب التالي";
   $("accountBtn").disabled = !!busy;
   $("connect").disabled = !info || !!busy;
   $("disconnect").disabled = !!busy;
@@ -108,10 +90,7 @@ async function refreshAccount(initial = false) {
       await navigator.locks.request("lab:session", fetchHealth) : await fetchHealth();
     if (seq !== healthSequence) return;
     info = data;
-    if (!busy || busy === "disconnect") {
-      setTimer("generate", data.waitMs);
-      setTimer("test", data.testWaitMs);
-    }
+
     $("connection").textContent = info.linked ? "حسابي في OpenRouter" : info.shared ? "وضع الضيف" : "وضع يدوي";
     $("connection").dataset.ready = String(info.configured);
     $("accountText").textContent = info.linked ? "حسابي مرتبط" : "ربط حسابي";
@@ -136,7 +115,7 @@ async function refreshAccount(initial = false) {
 }
 
 async function run(kind) {
-  if (busy || !info?.configured || seconds(kind)) return;
+  if (busy || !info?.configured) return;
   const prompt = $("prompt").value.trim();
   if (kind === "generate" && prompt.length < 12) {
     status("اكتب فكرة الدرس في 12 حرفاً على الأقل.", "error");
@@ -144,19 +123,17 @@ async function run(kind) {
     return;
   }
   busy = kind;
-  setTimer(kind, 60000);
+  controls();
   const generate = kind === "generate";
   status(generate ? "جارٍ إنشاء التجربة. قد يستغرق ذلك دقيقة." : "جارٍ التحقق من الاتصال دون توليد تجربة…");
   try {
     const data = await request(kind, { mode: info.linked ? "personal" : "guest", ...(generate ? { prompt } : {}) });
-    setTimer(kind, data.waitMs);
     if (generate) {
       preview({ html: data.html, title: prompt.slice(0, 65), prompt });
       status("تم إنشاء التجربة باستخدام " + data.model + ". راجع الدقة العلمية قبل التدريس.", "success");
       $("savedStatus").textContent = "تم إنشاء التجربة. جرّب عناصر التحكم قبل الحفظ.";
     } else status(data.message, "success");
   } catch (e) {
-    if (e.http) setTimer(kind, e.waitMs);
     status((generate ? "لم تُنشأ تجربة جديدة. " : "تعذّر الفحص. ") + e.message, "error");
     if (e.http === 409 || e.http === 428) await refreshAccount();
   } finally { busy = ""; controls(); }
@@ -331,7 +308,7 @@ async function init() {
   $("prompt").value = draft?.prompt || "";
   count();
   readLibrary();
-  loadTimers();
+  controls();
   await refreshAccount(true);
   if (result === "success" && info?.linked) {
     channel?.postMessage("refresh");
@@ -342,9 +319,7 @@ async function init() {
   }
 }
 
-setInterval(controls, 1000);
 window.addEventListener("storage", e => {
-  if (Object.values(timers).includes(e.key)) loadTimers();
   if (e.key === LIBRARY) readLibrary();
 });
 window.addEventListener("pageshow", e => {
