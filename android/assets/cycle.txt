@@ -1,0 +1,51 @@
+<style>
+body{margin:0;padding:12px;background:#edf5fa;font:16px/1.6 system-ui;color:#162e49}main{max-width:740px;margin:auto}section{border-radius:18px;background:white;padding:13px;margin:9px 0}svg{width:100%;border-radius:19px;display:block}h2,p{margin:4px 0}label,nav,header{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}strong,b{color:#05766b}input{width:100%;height:34px;direction:ltr;accent-color:#05766b}button{background:white;border:1px solid #aac2d5;border-radius:12px;font:inherit;padding:9px;color:#153555}button:first-child{background:#086a65;color:white}#phase{font-weight:bold;color:#17629a}
+@keyframes rise{from{transform:translateY(0)}to{transform:translateY(-125px);opacity:0}}
+@keyframes fall{to{transform:translateY(125px)}}
+#vapor path{animation:rise 2s linear infinite}#rain path{animation:fall 1.1s linear infinite}
+.stop *{animation-play-state:paused!important}
+</style>
+<main><header><strong>علوم الأرض • نموذج محلي</strong><small>نظام مغلق</small></header>
+<h2>رحلة قطرة ماء</h2><p>هل يكفي تسخين البحر وحده كي تمطر السحابة؟</p>
+<svg viewBox="0 0 540 286" aria-label="بحر وجبل وسحابة وأسهم تبخر وقطرات مطر">
+<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#285795"/><stop offset="1" stop-color="#aee7eb"/></linearGradient><linearGradient id="sea" x2="0" y2="1"><stop stop-color="#28c4c6"/><stop offset="1" stop-color="#104774"/></linearGradient></defs>
+<path fill="url(#sky)" d="M0 0h540v286H0z"/><circle cx="80" cy="61" r="48" fill="#ffdb7c" opacity=".23"/><circle id="sun" cx="80" cy="61" r="31" fill="#ffe895"/>
+<path d="M0 218L120 145L214 209L387 104L500 171L540 144V290H0Z" fill="#4a8293"/><path d="M334 137L387 104L432 130L398 123L377 136L362 129Z" fill="#eafffb"/>
+<path d="M0 256Q266 217 356 155Q423 227 540 167V286H0" fill="#237b6d"/>
+<path d="M0 211Q112 197 230 215T540 216V286H0" fill="url(#sea)"/>
+<path d="M0 222Q111 209 200 225T540 227M35 249H121M161 259H212M370 245H477" stroke="#90f8f0" fill="none" stroke-width="3"/>
+<g id="vapor" fill="none" stroke="#e6fffa" stroke-width="3"></g><g id="rain" stroke="#99eaff" stroke-width="4"></g>
+<g id="cloud" fill="#f3fbff"><rect x="287" y="46" width="180" height="48" rx="24"/><circle cx="335" cy="50" r="27"/><circle cx="377" cy="44" r="37"/><circle cx="419" cy="54" r="28"/></g></svg>
+<section><header><span>سطح الماء <b id="lake"></b></span><span>البخار <b id="air"></b></span><span>السحاب <b id="mist"></b></span></header>
+<p id="phase"></p><label for="heat">طاقة الشمس <b id="h"></b></label><input id="heat" type="range" value="60">
+<label for="cold">تبريد الهواء <b id="c"></b></label><input id="cold" type="range" value="0">
+<nav><button id="play">تشغيل</button><button id="one">خطوة واحدة</button><button id="reset">البداية</button></nav></section>
+<section><strong>التحدّي</strong><p>ابدأ من دون تبريد ثم ارفع التبريد حتى يهطل المطر. راقب مجموع الماء في الخزانات الثلاثة.</p><p id="result" role="status"></p></section>
+<details><summary>كيف يعمل النموذج؟</summary>لدينا ١٠٠ وحدة ماء. في كل خطوة تتبخر حتى خمس وحدات حسب الطاقة، ويتكاثف من البخار حتى خمس وحدات حسب التبريد. عندما يصل السحاب إلى ١٥ وحدة تهطل عشر وحدات تعود إلى السطح. هذه حدود تعليمية افتراضية، ولا تمثّل تنبؤاً بالطقس أو درجات حرارة حقيقية.</details></main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id),set=(id,t)=>$(id).textContent=t;
+let water=100,gas=0,cloud=0,drops=0,run=false,prior=false;
+for(let i=0;i<9;i++){
+ $('vapor').innerHTML+='<path d="M'+(35+i*21)+' 206q10 -8 0 -18" style="animation-delay:-'+i*.31+'s"/>';
+ $('rain').innerHTML+='<path d="M'+(311+i*16)+' 87l-4 12" style="animation-delay:-'+i*.17+'s"/>'
+}
+function draw(e=0,c=0,r=0){
+ set('lake',water);set('air',gas);set('mist',cloud);set('h',$('heat').value+'%');set('c',$('cold').value+'%');
+ $('sun').setAttribute('r',18+.24*$('heat').value);$('cloud').style.opacity=Math.min(1,cloud/14);$('rain').style.opacity=r?1:0;$('vapor').style.opacity=e/5;
+ set('phase','تبخّر '+e+'  •  تكاثف '+c+'  •  هطول '+r+'  •  المجموع '+(water+gas+cloud));
+ set('result',drops&&prior?'أحسنت! لاحظت تراكم البخار ثم تكاثفه وهطول المطر.':drops?'جرّب البدء بلا تبريد للمقارنة.':prior?'البخار يتراكم. ارفع التبريد الآن.':'ابدأ بالتشغيل أو تقدّم خطوة واحدة.');
+ set('play',run?'إيقاف':'تشغيل');document.body.classList.toggle('stop',!run)
+}
+function tick(){
+ const e=Math.min(water,Math.round($('heat').value/20));water-=e;gas+=e;
+ const c=Math.min(gas,Math.round($('cold').value/20));gas-=c;cloud+=c;
+ if(gas>0&&+$('cold').value===0)prior=true;
+ const r=cloud>=15?10:0;cloud-=r;water+=r;drops+=r;draw(e,c,r)
+}
+$('play').onclick=()=>{run=!run;if(run)tick();else{set('play','تشغيل');document.body.classList.add('stop')}};
+$('one').onclick=()=>{run=false;tick()};
+$('reset').onclick=()=>{water=100;gas=cloud=drops=0;run=prior=false;$('heat').value=60;$('cold').value=0;draw()};
+$('cold').oninput=$('heat').oninput=()=>draw();setInterval(()=>{if(run&&!document.hidden)tick()},900);draw()
+})();
+</script>

@@ -1,0 +1,51 @@
+<style>
+body{margin:0;padding:14px;background:#f1f6fa;color:#112d48;font:16px/1.65 system-ui}main{max-width:740px;margin:auto}section{border-radius:20px;background:white;padding:16px;margin:10px 0}header,nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+h2,h3,p{margin:6px 0}small,strong{color:#05766b}button,input{font:inherit;padding:10px;border:1px solid #c8dae4;background:white;border-radius:12px;color:#143355;max-width:100%}input{width:100%;margin:4px 0}button{cursor:pointer}button:disabled{opacity:.5}#next,#add{background:#09695e;color:white}#options button{display:block;width:100%;margin:8px 0;text-align:right}#options .yes{border-color:#04725c;background:#d7f6ec}#options .no{background:#ffeadc;border-color:#a75331}
+#plot{width:100%;background:#102a47;border-radius:15px;direction:ltr}#tag{background:#dbf4eb;padding:6px 12px;border-radius:24px}#feedback{font-weight:bold}#log{padding-inline-start:25px}progress{width:100%;accent-color:#097869}h2{overflow-wrap:anywhere}
+</style>
+<main><header><strong id="tag"></strong><small id="score"></small></header>
+<h2 id="name"></h2>
+<div id="quiz" hidden><progress max="3" value="0"></progress><section><strong id="step"></strong><h3 id="situation"></h3><div id="options"></div><p role="status" id="feedback"></p><button id="next" disabled>التالي</button></section>
+<small>النص من نموذج ذكاء اصطناعي. راجع المحتوى قبل عرضه.</small></div>
+<div id="journal" hidden><p>سجّل قياساتك الفعلية لتختبر الفرضية. لن يولّد المختبر قياسات افتراضية.</p>
+<section><label>ما الذي تتوقعه؟<input placeholder="إذا غيّرت… أتوقع أن…" maxlength="160"></label>
+<nav><label>المتغيّر المستقل<input id="xname" value="الزمن" maxlength="28"></label><label>المتغيّر التابع<input id="yname" value="القياس" maxlength="28"></label></nav>
+<svg viewBox="0 0 360 200" id="plot" aria-label="رسم القياسات"></svg>
+<nav><input id="x" style="width:29%" inputmode="decimal" placeholder="X"><input id="y" style="width:29%" inputmode="decimal" placeholder="Y"><button id="add">أضف نقطة</button></nav>
+<p id="note" role="status"></p><ol id="log"></ol><nav><button id="undo">تراجع</button><button id="reset">مسح النقاط</button></nav></section>
+<section><label>ماذا استنتجت من الرسم؟<input placeholder="قارن النتيجة بتوقعك"></label></section><small>هذا دفتر قياس مؤقت. الحفظ والتصدير يحفظان النشاط الأولي فقط.</small></div></main>
+<script>
+(()=>{
+const data=__DATA__, $=id=>document.getElementById(id),set=(id,t)=>$(id).textContent=t;
+set('name',data.title);
+if(data.trials){
+ $('quiz').hidden=false;set('tag','مختبر القرار');
+ let i=0,score=0;
+ function load(){
+  const q=data.trials[i];set('step','الموقف '+(i+1)+' من 3');set('score','النتيجة '+score+' / 3');set('feedback','');set('situation',q.situation);
+  set('options','');$('next').disabled=true;set('next',i===2?'إعادة النشاط':'الموقف التالي');
+  document.querySelector('progress').value=i;
+  const answers=[q.correct,q.other];if(Math.random()<.5)answers.reverse();
+  for(const a of answers){let btn=document.createElement('button');btn.textContent=a;$('options').append(btn);
+   btn.onclick=()=>{for(const b of $('options').children){b.disabled=true;if(b.textContent===q.correct)b.className='yes'}
+    if(a===q.correct)score++;else btn.className='no';
+    set('feedback',(a===q.correct?'صحيح • ':'راجع اختيارك • ')+q.why);set('score','النتيجة '+score+' / 3');document.querySelector('progress').value=i+1;$('next').disabled=false
+   }
+  }
+ }
+ $('next').onclick=()=>{if(++i===3){i=0;score=0}load()};load()
+}else{
+ $('journal').hidden=false;set('tag','دفتر استقصاء محلي');
+ const pts=[],n=v=>Number(v.trim().replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace(/[٫,]/g,'.'));
+ function draw(){
+  const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),X=Math.min(0,...xs),Y=Math.min(0,...ys),w=Math.max(0,...xs)-X||1,h=Math.max(0,...ys)-Y||1;
+  let svg='<path d="M44 15 V165 H342" fill="none" stroke="#709fbd"/>';
+  for(let i=0;i<5;i++)svg+='<path d="M44 '+(165-i*37.5)+'h298" stroke="#ffffff22"/><g fill="#e1efff" font-size="10"><text x="3" y="'+(168-i*37.5)+'">'+Number((Y+h*i/4).toPrecision(3))+'</text><text x="'+(36+i*73)+'" y="185">'+Number((X+w*i/4).toPrecision(3))+'</text></g>';
+  set('log','');for(const [x,y] of pts){svg+='<circle cx="'+(44+298*(x-X)/w)+'" cy="'+(165-150*(y-Y)/h)+'" r="5" fill="#6de5cc"/>';let li=document.createElement('li');li.textContent=$('xname').value+' '+x+' ← '+$('yname').value+' '+y;$('log').append(li)}
+  $('plot').innerHTML=svg;set('score',pts.length+' / 30');$('undo').disabled=!pts.length;set('note',pts.length?'المدى الرأسي للقياسات '+Number((Math.max(...ys)-Math.min(...ys)).toPrecision(5)):'أدخل قيمتي X و Y ثم أضف النقطة.')
+ }
+ $('add').onclick=()=>{const p=[$('x').value,$('y').value];if(pts.length>=30||p.some(s=>!s.trim()||!Number.isFinite(n(s))||Math.abs(n(s))>1e8))return set('note','أدخل رقمين ضمن ±100000000، حتى 30 نقطة.');pts.push(p.map(n));$('x').value=$('y').value='';draw()};
+ $('undo').onclick=()=>{pts.pop();draw()};$('reset').onclick=()=>{pts.length=0;draw()};$('xname').oninput=$('yname').oninput=draw;draw()
+}
+})();
+</script>

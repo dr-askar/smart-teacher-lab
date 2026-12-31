@@ -1,4 +1,4 @@
-import {rules,parseSpec} from "../public/spec.js";
+import {rules,parseSpec,activityRules,activity} from "../public/spec.js";
 import { buildExperiment } from "../public/experiment.js";
 import {
   authorize, callback, clearProof, createSession, personalKey, remaining, reserve, sessionFor
@@ -6,7 +6,7 @@ import {
 import { generate, keySlots, PREFERRED, ProviderError, sharedProvider, testConnection } from "./providers.js";
 export { TeacherSession } from "./session.js";
 
-const VERSION = "lab-hybrid-1.0-stable";
+const VERSION = "lab-1.1-trials";
 const json = (body, status = 200, headers = {}) => Response.json(body, { status, headers: {
   "cache-control": "private, no-store", "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff", ...headers
@@ -77,7 +77,9 @@ async function requestAI(req, env, session, body, kind) {
   try {
     if (kind === "test") return json({ ...await testConnection(provider), waitMs: 0 });
     const hybrid = body.format === "spec";
-    const output = await generate(provider, prompt, hybrid ? rules : null);
+    const guided=body.format==="activity";
+    const output = await generate(provider, prompt, guided?activityRules:hybrid ? rules : null);
+    if(guided){try{return json({activity:activity(output.content),model:output.model,provider:output.provider,waitMs:0})}catch(e){throw new ProviderError(e.message)}}
     if(hybrid){
       try {return json({spec:parseSpec(output.content),model:output.model,provider:output.provider,waitMs:0})}
       catch(e){throw new ProviderError(e.message)}

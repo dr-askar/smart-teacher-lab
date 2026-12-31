@@ -83,11 +83,20 @@ public class Lab extends Activity {
         scroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(14),dp(18),dp(14),dp(18));scroll.addView(root);setContentView(scroll);
-        TextView hero=label("مختبر المعلم الذكي   /   ١٫٠",23,Color.WHITE);
+        TextView hero=label("مختبر المعلم الذكي   /   ١٫١",23,Color.WHITE);
         hero.setTypeface(Typeface.DEFAULT_BOLD);
         GradientDrawable gradient=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{GREEN,0xff102b49});
         gradient.setCornerRadius(dp(22));hero.setBackground(gradient);hero.setPadding(dp(18),dp(22),dp(18),dp(22));
-        button(root,"استكشف الآن  •  ٦ مشاهد بلا إنترنت",GREEN,()->{
+        label("ماذا تريد أن يجرّب طلابك؟",18,INK).setTypeface(Typeface.DEFAULT_BOLD);
+        prompt=new EditText(this);prompt.setMinLines(3);prompt.setMaxLines(7);
+        prompt.setGravity(Gravity.TOP|Gravity.START);prompt.setBackground(bg(Color.WHITE,14));
+        prompt.setPadding(dp(14),dp(12),dp(14),dp(12));prompt.setTextSize(16);prompt.setTextColor(INK);
+        prompt.setHint("جرّب دورة الماء أو دارة بجهد ٢٠ فولت ومقاومة ٤ أوم");
+        prompt.setText(prefs.getString("draft",""));add(root,prompt);
+        button(root,"شغّل من الوصف الآن • على جهازك",GREEN,this::instant);
+        LinearLayout quick=row();
+        button(quick,"دفتر القياسات",Color.WHITE,this::journal);
+        button(quick,"اختر مشهداً",Color.WHITE,()->{
             if(working)return;
             try{
                 org.json.JSONArray scenes=new org.json.JSONArray(asset("scenes.json"));
@@ -102,25 +111,23 @@ public class Lab extends Activity {
                 }).show();
             }catch(Exception e){toast(describe(e));}
         });
-        label("عدسات  ·  انكسار  ·  دارات  ·  مقذوفات  ·  بندول  ·  موجات",14,GREEN).setGravity(Gravity.CENTER);
+        label("دورة الماء  ·  عدسات  ·  انكسار  ·  دارات  ·  مقذوفات  ·  بندول  ·  موجات",14,GREEN).setGravity(Gravity.CENTER);
+        status=label("اكتب موضوعاً أو اختر مشهداً. التوليد عبر الإنترنت متاح بالأسفل.",15,INK);
+        clock=label("",13,0xff536881);
+        label("التوليد عبر الإنترنت",18,INK).setTypeface(Typeface.DEFAULT_BOLD);
         mode=new Spinner(this);
-        mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"توليد ذكي للمشاهد الستة • JSON","توليد HTML حر لأي موضوع"}));
+        mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"نشاط لأي درس • ٣ مواقف تفاعلية","توليد ذكي للمشاهد الستة • JSON","توليد HTML حر لأي موضوع"}));
         mode.setMinimumHeight(dp(50));add(root,mode);
         badge=label("",15,GREEN);
         LinearLayout accountRow=row();accounts=button(accountRow,"حسابات التوليد",Color.WHITE,this::choose);
         button(accountRow,"اختبار دارة حقيقية",Color.WHITE,this::probe);
-        label("ماذا تريد أن يجرّب طلابك؟",18,INK).setTypeface(Typeface.DEFAULT_BOLD);
-        prompt=new EditText(this);prompt.setMinLines(3);prompt.setMaxLines(7);
-        prompt.setGravity(Gravity.TOP|Gravity.START);prompt.setBackground(bg(Color.WHITE,14));
-        prompt.setPadding(dp(14),dp(12),dp(14),dp(12));prompt.setTextSize(16);prompt.setTextColor(INK);
-        prompt.setHint("عدسة محدبة بعدها البؤري 10 سم والجسم على بُعد 30 سم. متى تصبح الصورة وهمية؟");
-        prompt.setText(prefs.getString("draft",""));add(root,prompt);
         stage=new Spinner(this);
         stage.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
             new String[]{"المرحلة حسب الوصف","ابتدائي","إعدادي","ثانوي","جامعي"}));
         stage.setSelection(prefs.getInt("grade",0));stage.setMinimumHeight(dp(48));add(root,stage);
         game=new CheckBox(this);game.setText("لعبة من ٥ أسئلة مع تصحيح وتفسير");game.setTextColor(INK);add(root,game);
         generate=button(root,"إنشاء التجربة",BLUE,this::create);
+        button(root,"إنشاء عبر حصة الموقع بلا حساب",GREEN,this::guest);
         button(root,"المختبر الأصلي • ٦ تجارب إضافية",Color.WHITE,()->{
             try{
                 String idea=JSONObject.quote(prompt.getText().toString().trim()).replace("<","\\u003c");
@@ -128,17 +135,16 @@ public class Lab extends Activity {
                 history.clear();pendingRating=-1;title="مختبر محلي";notice("تجربة محلية دون اتصال. لم تُرسل بيانات.");preview();
             }catch(Exception e){toast("تعذر فتح التجارب المحلية.");}
         });
-        button(root,"إنشاء عبر حصة الموقع بلا حساب",GREEN,this::guest);
         button(root,"نسخ طلب أو لصق نتيجة  •  JSON / HTML",Color.WHITE,()->{
             if(working)return;
-            boolean structured=mode.getSelectedItemPosition()==0;
+            boolean guided=mode.getSelectedItemPosition()==0,structured=mode.getSelectedItemPosition()==1;
             EditText input=new EditText(this);input.setHint("الصق النتيجة هنا");input.setMaxLines(6);
-            AlertDialog manual=new AlertDialog.Builder(this).setTitle(structured?"مشهد من JSON":"تجربة HTML حرة")
+            AlertDialog manual=new AlertDialog.Builder(this).setTitle(guided?"نشاط من JSON":structured?"مشهد من JSON":"تجربة HTML حرة")
                 .setMessage("انسخ الطلب وأرسله بنفسك إلى محادثتك، ثم الصق الرد هنا. لا تنسخ بيانات شخصية. استخدم كوداً تثق به.")
                 .setView(input).setNeutralButton("نسخ الطلب",null).setPositiveButton("معاينة",null).setNegativeButton("إغلاق",null).show();
             manual.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
                 try{
-                    String task=(structured?asset("rules.txt"):design)+"\n"+stage.getSelectedItem()+"\n"+prompt.getText();
+                    String task=(guided?asset("activity.txt"):structured?asset("rules.txt"):design)+"\n"+stage.getSelectedItem()+"\n"+prompt.getText();
                     ((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("TeacherLab",task));
                     toast("تم نسخ الطلب فقط");
                 }catch(Exception e){toast("تعذّر النسخ");}
@@ -147,14 +153,13 @@ public class Lab extends Activity {
                 try{
                     String result=input.getText().toString();
                     JSONObject data=structured?Scene.parse(result):null;
-                    String page=structured?Scene.render(asset("atlas.txt"),data):wrap(result);
+                    String page=guided?Instant.page(asset("inquiry.txt"),result):structured?Scene.render(asset("atlas.txt"),data):wrap(result);
                     title=structured?data.getString("title"):"تجربة مستوردة";document=page;history.clear();pendingRating=-1;
                     manual.dismiss();notice("استيراد محلي. لم يُرسل طلب.");preview();
                 }catch(Exception e){toast(describe(e));}
             });
         });
-        status=label("يمكنك تشغيل مثال جاهز دون حساب أو إنترنت.",15,INK);
-        clock=label("",13,0xff536881);
+
         LinearLayout r=row();button(r,"تجاربي",GREEN,this::library);button(r,"عرض آخر تجربة",Color.WHITE,()->{
             if(document!=null)preview();else if(prefs.contains("last"))load(prefs.getString("last",""));else toast("لم تحفظ تجربة بعد");
         });
@@ -401,26 +406,58 @@ public class Lab extends Activity {
             }
         });
     }
+    void journal(){
+        if(working)return;
+        try{
+            String name=prompt.getText().toString().trim();if(name.isEmpty())name="دفتر القياسات";
+            name=name.substring(0,Math.min(100,name.length()));
+            String json=new JSONObject().put("title",name).toString().replace("<","\\u003c");
+            document=Studio.page(asset("inquiry.txt").replace("__DATA__",json));
+            title=name;history.clear();pendingRating=-1;notice("دفتر محلي لإدخال قياساتك.");preview();
+        }catch(Exception e){toast(describe(e));}
+    }
+    void instant(){
+        if(working)return;
+        String idea=prompt.getText().toString().trim();
+        try{
+            if(Instant.clean(idea).matches("(?s).*(دور[ةه] (?:ال)?م(?:اء|ياه)|التبخر|التكاثف|water cycle).*")){
+                document=Studio.page(asset("cycle.txt"));history.clear();pendingRating=-1;title="رحلة قطرة ماء";
+                notice("نموذج تعليمي محلي. قيم الانتقال افتراضية.");preview();return;
+            }
+            JSONObject spec=Instant.scene(idea,asset("scenes.json"));
+            if(spec!=null){
+                document=Scene.render(asset("atlas.txt"),spec);title=spec.getString("title");
+            }else if(Instant.clean(idea).matches("(?s).*(طاقة حرك|مسافة|حركة منتظمة|كثافة|مستطيل|نيوتن|تسارع).*")){
+                document=Studio.page(asset("local.txt").replace("__IDEA__",JSONObject.quote(idea).replace("<","\\u003c")));title="تمارين حسابية";
+            }else{
+                mode.setSelection(0);game.setChecked(false);
+                new AlertDialog.Builder(this).setTitle("لا توجد محاكاة محلية مطابقة")
+                .setMessage("يمكنك إنشاء نشاط من ثلاثة مواقف عبر الإنترنت أو تسجيل قياساتك بنفسك دون اتصال.")
+                .setPositiveButton("حصة الموقع",(d,i)->guest()).setNeutralButton("دفتر القياسات",(d,i)->journal()).setNegativeButton("رجوع",null).show();return;
+            }
+            history.clear();pendingRating=-1;notice("تشغيل محلي. راجع القيم، استخدمنا أمثلة للمدخلات غير المذكورة.");preview();
+        }catch(Exception e){notice(describe(e));toast(describe(e));}
+    }
     void guest(){
         if(working)return;
         String idea=prompt.getText().toString().trim();
         if(idea.length()<4||idea.length()>3450){notice("اكتب فكرة بين ٤ و٣٤٥٠ حرفاً.");return;}
         if(game.isChecked()){notice("حصة الموقع للتجارب المفتوحة. ألغِ خيار الأسئلة الخمسة أو استخدم حسابك.");return;}
-        boolean useSpec=mode.getSelectedItemPosition()==0;
+        boolean guided=mode.getSelectedItemPosition()==0,useSpec=mode.getSelectedItemPosition()==1;
         String lesson=stage.getSelectedItem().toString()+" — تجربة تعليمية: "+idea;
         new AlertDialog.Builder(this).setTitle("إنشاء عبر الموقع")
           .setMessage("سيُرسل الوصف إلى خادم المختبر ومزوّد الضيوف. لا تُدخل بيانات شخصية. لن يُستخدم مفتاحك.")
           .setNegativeButton("إلغاء",null).setPositiveButton("إنشاء",(d,i)->job("جارٍ التوليد عبر حصة الموقع…",()->{
-            String result=shared(null,lesson,useSpec);
-            String doc=useSpec?Scene.render(asset("atlas.txt"),Scene.parse(result)):Studio.page(result);
+            String result=shared(null,lesson,useSpec,guided);
+            String doc=guided?Instant.page(asset("inquiry.txt"),result):useSpec?Scene.render(asset("atlas.txt"),Scene.parse(result)):Studio.page(result);
             ui(()->{history.clear();pendingRating=-1;document=doc;title=idea.substring(0,Math.min(50,idea.length()));
                 notice("وصلت التجربة من حصة الموقع. راجعها قبل العرض.");preview();});
           },true)).show();
     }
     String shared(String instructions,String input)throws Exception{
-        return shared(instructions,input,false);
+        return shared(instructions,input,false,false);
     }
-    String shared(String instructions,String input,boolean useSpec)throws Exception{
+    String shared(String instructions,String input,boolean useSpec,boolean guided)throws Exception{
         boolean guest=instructions==null;
         String session=prefs.getString("mobileSession","");
         if(session.isEmpty()){
@@ -444,7 +481,7 @@ public class Lab extends Activity {
         c.setRequestProperty("Origin",SITE.substring(0,SITE.length()-1));
         c.setRequestProperty("Content-Type","application/json");
         try{
-            JSONObject payload=guest?new JSONObject().put("mode","guest").put("format",useSpec?"spec":"html").put("prompt",input):new JSONObject().put("input",input).put("instructions",instructions);
+            JSONObject payload=guest?new JSONObject().put("mode","guest").put("format",guided?"activity":useSpec?"spec":"html").put("prompt",input):new JSONObject().put("input",input).put("instructions",instructions);
             byte[] data=payload.toString().getBytes(UTF_8);
             c.setFixedLengthStreamingMode(data.length);
             try(OutputStream out=c.getOutputStream()){out.write(data);}
@@ -458,6 +495,7 @@ public class Lab extends Activity {
             }
             if(code!=200)throw new Accounts.Notice(code==429?"طلب آخر قيد التنفيذ أو نفدت حصة Gemini.":code==503?"Gemini المشترك غير متاح (503). اختر حساباً شخصياً من حساباتي.":"تعذّر استخدام المشترك ("+code+"). اختر حساباً شخصياً.");
             JSONObject answer=new JSONObject(Accounts.read(c.getInputStream()));
+            if(guided)return answer.getJSONObject("activity").toString();
             if(useSpec){
                 if(!answer.has("spec"))throw new Accounts.Notice("خادم الموقع لم يفعّل الوضع الهجين بعد. استخدم حسابك أو HTML الحر.");
                 return answer.getJSONObject("spec").toString();
@@ -506,7 +544,8 @@ public class Lab extends Activity {
         if(!SHARED.equals(id)&&!prefs.contains(id)){choose();return;}
         if((!editing&&idea.length()<4)||idea.length()>3500){notice("اكتب وصفاً بين 4 و3500 حرف.");return;}
         boolean quiz=!editing&&game.isChecked();
-        boolean structured=!editing&&!quiz&&mode.getSelectedItemPosition()==0;
+        boolean guided=!editing&&!quiz&&mode.getSelectedItemPosition()==0;
+        boolean structured=!editing&&!quiz&&mode.getSelectedItemPosition()==1;
         String gradeName=stage.getSelectedItem().toString();
         int grade=stage.getSelectedItemPosition();
         int pick=pickModel();
@@ -519,12 +558,12 @@ public class Lab extends Activity {
             JSONObject t=SHARED.equals(id)?null:ready(id);
             if(active!=Thread.currentThread())return;
             String input=editing?"التعديل المطلوب من المعلم\n"+change+"\nالصفحة السابقة\n"+previous:idea;
-            String rules=structured?asset("rules.txt"):instructions;
-            if(structured)input=gradeName+" — "+input;
+            String rules=guided?asset("activity.txt"):structured?asset("rules.txt"):instructions;
+            if(structured||guided)input=gradeName+" — "+input;
             String raw=SHARED.equals(id)?shared(rules,input):api.generate(t,rules,input,pick);
             String fragment=quiz?Lesson.game(raw,asset("game.txt")):raw;
 
-            String doc=structured?Scene.render(asset("atlas.txt"),Scene.parse(raw)):wrap(fragment);
+            String doc=guided?Instant.page(asset("inquiry.txt"),raw):structured?Scene.render(asset("atlas.txt"),Scene.parse(raw)):wrap(fragment);
             if(active!=Thread.currentThread())return;
             String served=router?t.optString("served",""):modelName;
             int servedIndex=router?Arrays.asList(Lesson.FREE).indexOf(served):-1;
