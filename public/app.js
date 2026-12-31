@@ -1,4 +1,5 @@
-import {parseSpec,rules} from "./spec.js";
+import {classify} from "./match.js";
+import {parseSpec,rules,activityRules,activity} from "./spec.js";
 import { buildExperiment, INSTRUCTIONS, lessonRequest, standalone } from "./experiment.js";
 import { templates, wrap } from "./templates.js";
 
@@ -14,6 +15,26 @@ function status(text, kind = "") {
 function count() { $("counter").textContent = $("prompt").value.length + " / 3500"; }
 $("prompt").oninput = count;
 
+async function inquiry(data){
+ const r=await fetch("./inquiry.txt");if(!r.ok)throw Error("تعذر فتح النشاط");
+ return buildExperiment((await r.text()).replace("__DATA__",()=>JSON.stringify(data).replaceAll("<","\\u003c")));
+}
+$("journal").onclick=async()=>{
+ if(busy)return;
+ const title=$("prompt").value.trim().slice(0,100)||"دفتر القياسات";
+ try{preview({title,html:await inquiry({title})});status("دفتر محلي لإدخال قياساتك. لا يتصل بأي مزوّد.")}catch(e){status(e.message,"error")}
+};
+$("instant").onclick=async()=>{
+ if(busy)return;
+ const prompt=$("prompt").value.trim(),note=$("instantNote");
+ try{
+  const match=classify(prompt,await (await fetch("./scenes.json")).json());
+  if(!match){note.textContent="ما عندي محاكاة محلية مطابقة. اختر «نشاط لأي درس» ثم اضغط «ولّد عبر الإنترنت»، أو استخدم دفتر القياسات."; $("format").value="activity";return}
+  if(match==="classic"){note.textContent="راجع القيم قبل التجربة.";return $("localLab").click()}
+  preview({title:match.title,spec:match,html:await atlas(match),prompt});
+  note.textContent="محاكاة محلية • راجع قيم البداية. للقيم غير المذكورة استخدمنا أمثلة.";status(note.textContent,"success");
+ }catch(e){note.textContent=e.message}
+};
 const past=[],future=[];
 const initial={scene:"lens",a:30,b:10,title:"عدسة مجمّعة",goal:"متى تصبح الصورة وهمية؟"};
 async function atlas(spec=initial){
@@ -87,7 +108,7 @@ function controls() {
   $("format").disabled=!!busy;
   $("generate").disabled = unavailable;
   $("test").disabled = unavailable;
-  $("generateText").textContent = busy === "generate" ? "جارٍ إنشاء التجربة…" : "إنشاء التجربة";
+  $("generateText").textContent = busy === "generate" ? "جارٍ إنشاء التجربة…" : "ولّد عبر الإنترنت";
   $("test").textContent = busy === "test" ? "جارٍ الفحص…" : "اختبار الاتصال";
   $("cooldown").textContent =
     busy === "generate" ? "بانتظار النتيجة…" : "جاهز للطلب التالي";
@@ -160,8 +181,8 @@ async function refreshAccount(initial = false) {
 async function run(kind) {
   if (busy || !info?.configured) return;
   const prompt = $("prompt").value.trim();
-  if (kind === "generate" && prompt.length < 12) {
-    status("اكتب فكرة الدرس في 12 حرفاً على الأقل.", "error");
+  if (kind === "generate" && prompt.length < 2) {
+    status("اكتب موضوع الدرس.", "error");
     $("prompt").focus();
     return;
   }
@@ -170,9 +191,12 @@ async function run(kind) {
   const generate = kind === "generate";
   status(generate ? "جارٍ إنشاء التجربة. يمكنك إعادة المحاولة فور انتهاء الطلب." : "جارٍ التحقق من الاتصال دون توليد تجربة…");
   try {
-    const data = await request(kind, { mode: info.linked ? "personal" : "guest", ...(generate ? { prompt, format:$("format").value } : {}) });
+    const data = await request(kind, { mode: info.linked ? "personal" : "guest", ...(generate ? { prompt:prompt.length<12?"درس تفاعلي عن "+prompt:prompt, format:$("format").value } : {}) });
     if (generate) {
-      if($("format").value==="spec"){
+      if($("format").value==="activity"){
+        const lesson=activity(JSON.stringify(data.activity));
+        preview({title:lesson.title,prompt,html:await inquiry(lesson)});
+      }else if($("format").value==="spec"){
         if(!data.spec)throw Error("خادم الموقع لم يفعّل التوليد الهجين بعد.");
         const spec=parseSpec(JSON.stringify(data.spec));
         preview({html:await atlas(spec),title:spec.title,spec,prompt});
@@ -250,7 +274,7 @@ $("copy").onclick = async () => {
     $("manualPrompt").focus();
     return;
   }
-  const task = $("format").value==="spec" ? rules+"\n"+idea : INSTRUCTIONS + "\n\n" + lessonRequest(idea);
+  const task = $("format").value==="activity"?activityRules+"\n"+idea:$("format").value==="spec" ? rules+"\n"+idea : INSTRUCTIONS + "\n\n" + lessonRequest(idea);
   try {
     await navigator.clipboard.writeText(task);
     $("copyStatus").textContent = "تم النسخ. افتح الخدمة التي تفضّلها.";
@@ -265,11 +289,12 @@ $("import").onclick = async () => {
   try {
     const prompt = $("manualPrompt").value.trim();
     const raw=$("pasted").value.trim();
-    const spec=/^(?:\{|```json)/i.test(raw)?parseSpec(raw):null;
-    const html=spec?await atlas(spec):buildExperiment(raw);
+    const lesson=raw.includes('"trials"')&&/^(?:\{|```json)/i.test(raw)?activity(raw):null;
+    const spec=!lesson&&/^(?:\{|```json)/i.test(raw)?parseSpec(raw):null;
+    const html=lesson?await inquiry(lesson):spec?await atlas(spec):buildExperiment(raw);
     $("manual").close();
     $("pasted").value = "";
-    preview({ title: spec?.title || prompt.slice(0, 65) || "تجربة مستوردة", prompt, html, spec });
+    preview({ title: lesson?.title || spec?.title || prompt.slice(0, 65) || "تجربة مستوردة", prompt, html, spec });
     status("تم عرض الكود على جهازك. راجع التجربة واختبرها قبل مشاركتها.", "success");
   } catch (e) { $("importStatus").textContent = e.message; }
 };

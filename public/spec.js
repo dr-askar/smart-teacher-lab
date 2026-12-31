@@ -11,3 +11,17 @@ export function parseSpec(raw){
   for(const t of [s.title,s.goal])if(typeof t!=="string"||!t.trim()||t.length>120||/[<>]/.test(t))throw invalid;
   return s;
 }
+export const activityRules='Return ONLY JSON {"title":"...","trials":[{"situation":"...","correct":"...","other":"...","why":"..."}]}. Write exactly THREE varied short interactive situations about the requested topic in Arabic, following the requested grade. Each situation describes a concrete case and asks for a prediction or decision. correct is one correct short choice, other a plausible incorrect choice, why explains the outcome. Plain text, under 240 characters per field, no markup or executable code.';
+export function activity(raw){
+ let d;
+ const bad=Error("لم يكتمل النشاط. جرّب وصفاً أقصر أو افتح دفتر الاستقصاء.");
+ try{d=JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))}catch{throw bad}
+ function field(v){if(typeof v!=='string'||!v.trim()||v.length>300||/[<>]/.test(v))throw bad;return v.trim()}
+ if(!Array.isArray(d?.trials)||d.trials.length!==3)throw bad;
+ const trials=d.trials.map(q=>{
+  const t={};for(const k of ['situation','correct','other','why'])t[k]=field(q?.[k]);
+  if(t.correct===t.other)throw bad;return t
+ });
+ if(new Set(trials.map(t=>t.situation)).size!==3)throw bad;
+ return {title:field(d.title),trials}
+}
