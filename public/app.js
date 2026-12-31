@@ -28,6 +28,10 @@ $("instant").onclick=async()=>{
  if(busy)return;
  const prompt=$("prompt").value.trim(),note=$("instantNote");
  try{
+  if(/دور[ةه] (?:ال)?م(?:اء|ياه)|التبخر|التكاثف|water cycle/i.test(prompt)){
+    const r=await fetch("./cycle.txt");if(!r.ok)throw Error("تعذر فتح دورة الماء");
+    preview({title:"رحلة قطرة ماء",html:buildExperiment(await r.text()),prompt});note.textContent="نموذج محلي تعليمي. قيم الانتقال افتراضية.";return;
+  }
   const match=classify(prompt,await (await fetch("./scenes.json")).json());
   if(!match){note.textContent="ما عندي محاكاة محلية مطابقة. اختر «نشاط لأي درس» ثم اضغط «ولّد عبر الإنترنت»، أو استخدم دفتر القياسات."; $("format").value="activity";return}
   if(match==="classic"){note.textContent="راجع القيم قبل التجربة.";return $("localLab").click()}
