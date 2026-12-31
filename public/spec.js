@@ -11,7 +11,7 @@ export function parseSpec(raw){
   for(const t of [s.title,s.goal])if(typeof t!=="string"||!t.trim()||t.length>120||/[<>]/.test(t))throw invalid;
   return s;
 }
-export const activityRules='Return ONLY JSON {"title":"...","trials":[{"situation":"...","correct":"...","other":"...","why":"..."}]}. Write exactly THREE varied short interactive situations about the requested topic in Arabic, following the requested grade. Each situation describes a concrete case and asks for a prediction or decision. correct is one correct short choice, other a plausible incorrect choice, why explains the outcome. Plain text, under 240 characters per field, no markup or executable code.';
+export const activityRules='Return ONLY JSON. Fill ALL three objects with different real examples for the requested topic and age. Arabic only. Use this exact shape: {"title":"عنوان","trials":[{"situation":"موقف 1 وسؤال","correct":"صواب","other":"خيار خاطئ","why":"تفسير"},{"situation":"موقف 2 وسؤال","correct":"صواب","other":"خيار خاطئ","why":"تفسير"},{"situation":"موقف 3 وسؤال","correct":"صواب","other":"خيار خاطئ","why":"تفسير"}]}. Each case asks a concrete prediction or decision. Keep each field under 180 characters. No markup. Do not copy placeholders.';
 export function activity(raw){
  let d;
  const bad=Error("لم يكتمل النشاط. جرّب وصفاً أقصر أو افتح دفتر الاستقصاء.");
